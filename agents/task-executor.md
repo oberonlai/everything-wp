@@ -55,8 +55,14 @@ Parse the command input to extract:
 
 1. **Read the spec file** at the path from Step 1
 2. **Parse tasks** — identify all unchecked items `- [ ]`
-3. **Read user stories / acceptance criteria** for context
-4. **Note dependencies** — derive task order if dependencies exist
+3. **Parse acceptance scenarios** — read every `**Scenario**: Given/When/Then` block in the
+   user stories. These are the behaviors you must satisfy — including the rejection/unhappy
+   paths. Read `@everything-wp/rules/acceptance-criteria.md` for the contract. If a task's
+   behavior is not covered by any scenario, or a scenario is ambiguous, **stop and ask** —
+   do not invent behavior (Acceptance Gate).
+4. **Note the area's `**Risk Tier**`** (🟢/🟡/🔴) — a 🔴 area means auth/capability/SQL/payment
+   is in scope; hold its rejection scenarios to a higher bar and never skip their guard tests.
+5. **Note dependencies** — derive task order if dependencies exist
 
 ### Step 3: Codebase Analysis
 
@@ -144,10 +150,16 @@ For each unchecked task `- [ ]`:
 
    Run a full Red-Green-Refactor cycle **per behavior**, not per spec task. One spec task (e.g. "create Orders_Repository with 6 methods") may produce multiple cycles.
 
+   **Each acceptance scenario is a behavior.** Map every `Given/When/Then` scenario for this
+   task to at least one test: the `Given` becomes setup/fixtures, the `When` becomes the call
+   under test, the `Then` becomes the assertion(s). Rejection scenarios (`Then ... wp_die()` /
+   403 / validation error) become guard tests that assert the guard actually fires. Do not
+   consider a task done until every scenario in its story has a passing test.
+
    **🔴 Red — Write failing test first**
    - Pick test type (see TDD Mode Reference table if `--tdd=auto`)
    - Create / extend a test file under `tests/Unit/` or `tests/Integration/`
-   - Write the smallest test that captures the expected behavior
+   - Write the smallest test that captures the expected behavior (name it after the scenario)
    - Run: `composer test tests/<Path>/<File>_Test.php`
    - **Confirm it fails for the right reason.** If it passes immediately, the test is wrong — strengthen it before proceeding.
    - Print: `🔴 Red: <test name> — FAILED ✓`
@@ -167,11 +179,13 @@ For each unchecked task `- [ ]`:
 
 5. **Update spec file immediately** — change this task's `- [ ]` to `- [x]`. Never batch updates.
 
-**Before moving to the next task**, verify (skip if TDD off):
-- [ ] A failing test existed before any production code was written
-- [ ] The test passes now
-- [ ] Full suite still passes
-- [ ] Refactor pass was performed or noted as unnecessary
+**Before moving to the next task**, verify:
+- [ ] Every acceptance scenario for this task — including rejection/unhappy paths — is
+      satisfied by the implementation (all modes)
+- [ ] A failing test existed before any production code was written (TDD only)
+- [ ] Each scenario has at least one passing test (TDD only)
+- [ ] Full suite still passes (TDD only)
+- [ ] Refactor pass was performed or noted as unnecessary (TDD only)
 
 If any box is unchecked, fix the gap before proceeding.
 

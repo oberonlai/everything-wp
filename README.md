@@ -76,9 +76,9 @@ Add the skills path to your configuration.
 
 | Command | Description |
 |---------|-------------|
-| `/plan` | Create implementation plan, saved under `spec/<feature-name>/` as `overview.md` + area files numbered by build order (`01-`, `02-`, …) |
+| `/plan` | Create implementation plan, saved under `spec/<feature-name>/` as `overview.md` + area files numbered by build order (`01-`, `02-`, …). User stories carry BDD `Given/When/Then` acceptance criteria and a per-area risk tier |
 | `/todo` | Execute development tasks from a spec file. Supports `--tdd`, `--tdd=unit`, `--tdd=int` for Red-Green-Refactor workflow |
-| `/review` | Senior-engineer code review on the current diff (Security, Performance, Simplification, Test gap, i18n). Generalizable findings become rule proposals for `rules/wp-essentials.md` |
+| `/review` | Risk-tiered senior-engineer code review on the current diff (Acceptance criteria, Security, Performance, Simplification, Test gap, i18n). Generalizable findings become rule proposals for `rules/wp-essentials.md` |
 | `/submit-review` | Review plugin for WordPress.org submission compliance |
 | `/release` | Sync version numbers across all carrier files, commit, tag, and push to trigger the release workflow |
 
@@ -119,7 +119,7 @@ Implements tasks from a spec file. Updates checkboxes per task as they complete.
 - **Scoped quality check**: PHPCS / PHPStan on changed files + full PHPUnit, with pre-existing failure detection
 
 ### code-reviewer
-Diff-scoped, read-only senior code review. Reports findings in five areas — Security, Performance, Simplification, Test coverage gap, and i18n — with severity (🔴 Must / 🟡 Should / 🔵 Nice) and concrete fix suggestions. Does not modify code.
+Diff-scoped, read-only senior code review. First classifies the change's **risk tier** (🟢 / 🟡 / 🔴) to set review depth, then reports findings in six areas — Acceptance criteria, Security, Performance, Simplification, Test coverage gap, and i18n — with severity (🔴 Must / 🟡 Should / 🔵 Nice) and concrete fix suggestions. Does not modify code. See `rules/acceptance-criteria.md`.
 
 ### code-quality
 Unified agent invoked by quality commands:
@@ -137,7 +137,7 @@ Reviews the whole plugin for WordPress.org submission compliance (license, readm
        ↓
 /todo spec/<feature-name>/<area>.md --tdd  # → implement with Red-Green-Refactor
        ↓
-/review                                    # → diff-scoped 5-area review
+/review                                    # → risk-tiered, 6-area diff review (incl. acceptance criteria)
        ↓ fix 🔴 / 🟡 findings
 /verify                                    # → full-project quality gate
        ↓
@@ -347,7 +347,8 @@ everything-wp/
 │   └── submission-reviewer.md
 │
 └── rules/              # Global rules
-    └── wp-essentials.md
+    ├── wp-essentials.md
+    └── acceptance-criteria.md   # BDD acceptance criteria + risk-tiered review
 ```
 
 ## 🔧 Requirements

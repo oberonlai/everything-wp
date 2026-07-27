@@ -1,5 +1,5 @@
 ---
-description: Senior-engineer code review on the current diff — Security, Performance, Simplification, Test coverage gap, and i18n.
+description: Senior-engineer code review on the current diff — risk-tiered depth, then Acceptance criteria, Security, Performance, Simplification, Test coverage gap, and i18n.
 required_skills:
   - wp-backend
 invokes_agent: code-reviewer
@@ -11,13 +11,18 @@ This command runs a diff-scoped code review with a senior WordPress engineer's p
 
 ## What This Command Does
 
-Reviews only files changed since the last commit and reports findings in five areas:
+Reviews only files changed since the last commit. It first **classifies the diff's risk tier**
+(🟢 / 🟡 / 🔴, per `@everything-wp/rules/acceptance-criteria.md`) to decide how deep to look —
+🔴 auth/capability/SQL/payment changes get line-by-line scrutiny, 🟢 glue code gets a skim —
+then reports findings in six areas:
 
-1. **Security** — nonce, sanitization, capability, SQL prepare, output escaping, file ops
-2. **Performance** — N+1 queries, missing cache, hook overload, autoload bombing
-3. **Simplification** — duplication, dead code, debug residue, reinventing WP core
-4. **Test Coverage Gap** — new behavior without a corresponding test
-5. **i18n** — hardcoded strings, missing text domain, dynamic `__($var)`, escape + i18n combos
+1. **Acceptance Criteria** — do the diff and its tests satisfy the spec's `Given/When/Then`
+   scenarios, including the rejection/unhappy paths?
+2. **Security** — nonce, sanitization, capability, SQL prepare, output escaping, file ops
+3. **Performance** — N+1 queries, missing cache, hook overload, autoload bombing
+4. **Simplification** — duplication, dead code, debug residue, reinventing WP core
+5. **Test Coverage Gap** — new behavior without a corresponding test
+6. **i18n** — hardcoded strings, missing text domain, dynamic `__($var)`, escape + i18n combos
 
 ## When to Use
 

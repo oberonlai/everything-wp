@@ -76,9 +76,9 @@ cp -r everything-wp/* ~/.claude/
 
 | 指令 | 說明 |
 |------|------|
-| `/plan` | 產生實作計畫，存放於 `spec/<feature-name>/`，含 `overview.md` 索引與依開發順序編號的規格檔（`01-`、`02-`…） |
+| `/plan` | 產生實作計畫，存放於 `spec/<feature-name>/`，含 `overview.md` 索引與依開發順序編號的規格檔（`01-`、`02-`…）。User story 皆附 BDD `Given/When/Then` 驗收條件與各 area 的風險分級 |
 | `/todo` | 依 spec 檔執行開發任務。支援 `--tdd`、`--tdd=unit`、`--tdd=int` 進行 Red-Green-Refactor |
-| `/review` | 對目前 diff 進行資深工程師等級的審查（Security、Performance、Simplification、Test gap、i18n），可將通用性缺失提案為 `rules/wp-essentials.md` 規則 |
+| `/review` | 依風險分級對目前 diff 進行資深工程師等級的審查（驗收條件、Security、Performance、Simplification、Test gap、i18n），可將通用性缺失提案為 `rules/wp-essentials.md` 規則 |
 | `/submit-review` | 檢查外掛是否符合 WordPress.org 提交規範 |
 | `/release` | 同步所有檔案的版本號並 commit、tag、push，觸發 release workflow |
 
@@ -119,7 +119,7 @@ WordPress 後端開發核心知識：
 - **Scoped 品質檢查**：對變更檔案跑 PHPCS / PHPStan，加上完整 PHPUnit，並偵測既有失敗
 
 ### code-reviewer
-針對 diff、唯讀的資深程式碼審查。報告涵蓋五大面向 — Security、Performance、Simplification、Test coverage gap、i18n — 並附上嚴重度（🔴 Must / 🟡 Should / 🔵 Nice）與具體修正建議。不會直接改動程式碼。
+針對 diff、唯讀的資深程式碼審查。會先判定變更的**風險分級**（🟢 / 🟡 / 🔴）以決定審查深度，再報告六大面向 — 驗收條件（Acceptance）、Security、Performance、Simplification、Test coverage gap、i18n — 並附上嚴重度（🔴 Must / 🟡 Should / 🔵 Nice）與具體修正建議。不會直接改動程式碼。詳見 `rules/acceptance-criteria.md`。
 
 ### code-quality
 由品質指令呼叫的整合型 agent：
@@ -137,7 +137,7 @@ WordPress 後端開發核心知識：
        ↓
 /todo spec/<feature-name>/<area>.md --tdd  # → 用 Red-Green-Refactor 實作
        ↓
-/review                                    # → 對 diff 做五大面向審查
+/review                                    # → 依風險分級對 diff 做六大面向審查（含驗收條件）
        ↓ 修掉 🔴 / 🟡 項目
 /verify                                    # → 全專案品質檢核
        ↓
@@ -347,7 +347,8 @@ everything-wp/
 │   └── submission-reviewer.md
 │
 └── rules/              # 全域規則
-    └── wp-essentials.md
+    ├── wp-essentials.md
+    └── acceptance-criteria.md   # BDD 驗收條件 + 風險分級審查
 ```
 
 ## 🔧 環境需求

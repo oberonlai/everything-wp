@@ -39,6 +39,14 @@ spec/<feature-name>/
 
 `overview.md` is the index; the numbered files encode the build sequence (`01` first).
 
+## Acceptance Criteria (BDD)
+
+Every user story in the plan is specified as **`Given / When / Then` scenarios** — including
+the rejection/unhappy paths (missing nonce, wrong capability, invalid input) — and each area
+is tagged with a review **risk tier** (🟢 / 🟡 / 🔴). These scenarios become the tests in
+`/todo --tdd` and the acceptance checklist in `/review`. See
+`@everything-wp/rules/acceptance-criteria.md` for the contract.
+
 ## Related
 
 - Agent: `@everything-wp/agents/planner.md`

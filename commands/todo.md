@@ -25,9 +25,11 @@ Execute development tasks defined in a spec file.
 
 ## Process
 
-1. Reads the specified spec file
+1. Reads the specified spec file — including its `Given / When / Then` acceptance scenarios
 2. Scans `src/` folder to understand current architecture
-3. Implements tasks one by one
+3. Implements tasks one by one, satisfying every acceptance scenario (happy **and**
+   rejection paths). In `--tdd` mode each scenario becomes at least one test — see
+   `@everything-wp/rules/acceptance-criteria.md`.
 4. Updates checkboxes in spec file as tasks complete
 
 ## Related
