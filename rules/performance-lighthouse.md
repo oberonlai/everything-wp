@@ -25,6 +25,8 @@ first paint by **12.2 s**.
 - **Do not chain enqueue dependencies that force a blocking waterfall** — e.g. the main
   stylesheet declaring a font stylesheet in its `deps`. Decouple them so the font CSS
   never blocks the theme CSS.
+- For the strongest fix — extract + inline the above-the-fold CSS and defer the rest —
+  use the **`critical-css` skill** (`@everything-wp/skills/critical-css/SKILL.md`).
 
 ## 2. Web fonts — the #1 hidden WP killer
 
