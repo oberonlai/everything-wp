@@ -16,6 +16,27 @@ Use this skill for block theme work such as:
 - adding style variations (`styles/*.json`)
 - debugging “styles not applying” / “editor doesn’t reflect theme.json”
 
+## Anti-patterns — do NOT write classic-theme code in a block theme
+
+The most common failure mode is falling back to classic PHP-templating habits. In a block
+theme, these are **wrong** — reach for the block-native equivalent instead:
+
+| ❌ Classic-theme habit (do not do)                                   | ✅ Block-theme equivalent (do this)                                        |
+|----------------------------------------------------------------------|---------------------------------------------------------------------------|
+| Create `page.php` / `single.php` / `archive.php` / `index.php` for layout | Add `templates/page.html` / `single.html` / `archive.html` / `index.html` (block markup) |
+| `get_header()` / `get_footer()` / `get_sidebar()`                    | `parts/header.html` / `parts/footer.html` referenced via `<!-- wp:template-part -->` |
+| `get_template_part( 'template-parts/…' )`                            | `parts/*.html` + `wp:template-part` block                                 |
+| Hardcode colors / fonts / spacing in CSS or inline styles            | Define presets in `theme.json` (`settings.color`, `typography`, `spacing`); reference as tokens |
+| Push page layout / structure through `functions.php` enqueues        | `functions.php` is for registration/hooks only; layout lives in templates + patterns |
+| `wp_head()` / `wp_footer()` boilerplate in a PHP template            | Handled automatically by the block template renderer — do not add         |
+| The Loop (`while ( have_posts() )`) in a PHP file                     | `wp:query` / `wp:post-template` blocks in the template                    |
+| A `template-parts/` folder                                           | A `parts/` folder (block theme convention)                                |
+
+Reusable, multi-block layout chunks go in `patterns/*.php` (PHP file, but the body is
+block markup registered via the pattern header), **not** PHP partials. If a task seems to
+require a classic PHP template, stop and confirm the project is genuinely a block theme
+before proceeding.
+
 ## Inputs required
 
 - Repo root and which theme is targeted (theme directory if multiple exist).

@@ -32,12 +32,12 @@ If the human re-runs the same command after interruption, treat it as a resume:
 
 ### Execution Checklist
 
-Print this checklist verbatim before starting. After each step completes, **re-print the full checklist with the box ticked** so progress stays visible. Tick only after the step is actually done. If a step is intentionally skipped, tick it with a reason — e.g. `[x] Step 3 — Codebase Analysis (skipped: src/ is empty)`.
+Print this checklist verbatim before starting. After each step completes, **re-print the full checklist with the box ticked** so progress stays visible. Tick only after the step is actually done. If a step is intentionally skipped, tick it with a reason — e.g. `[x] Step 3 — Project Type Gate done; codebase recon skipped: src/ is empty`. The Project Type Gate (3.0) itself is never skippable.
 
 ```
 - [ ] Step 1 — Parse Command Arguments
 - [ ] Step 2 — Load Spec File
-- [ ] Step 3 — Codebase Analysis
+- [ ] Step 3 — Project Type Gate (never skipped) + Codebase Analysis
 - [ ] Step 4 — Task Execution (including spec checkbox updates per task)
 - [ ] Step 5 — Scoped Quality Check (PHPCS/PHPStan on changed files + full PHPUnit)
 ```
@@ -70,6 +70,45 @@ Parse the command input to extract:
 
 Goal: **focused recon, not full repo exploration**. Limit scope to `src/` and modules the spec actually touches.
 
+#### 3.0 Project Type Gate (NEVER skipped — run this first)
+
+**This gate runs even when `src/` is empty or absent.** Block themes have no `src/` at
+all, so the "skip when `src/` is empty" rule below applies ONLY to the codebase-recon
+sub-steps (3.1+), never to this gate. Skipping it is why block-theme tasks get
+implemented with classic PHP-templating conventions — do not skip it.
+
+Detect the project type from **filesystem signals**, independent of whether `src/` exists:
+
+| Filesystem signal                                                        | Project type   | Auto-load skill    | Convention lock                                                                 |
+|--------------------------------------------------------------------------|----------------|--------------------|---------------------------------------------------------------------------------|
+| `theme.json` **and** `templates/*.html` or `parts/*.html`                | **block theme**| `wp-block-themes`  | `theme.json` tokens + `templates/*.html` + `parts/*.html` + `patterns/*.php`    |
+| `style.css` with `Theme Name:` header, **no** `templates/*.html`         | classic theme  | `wp-frontend`      | `page.php`/`single.php`/`archive.php`, `get_header()`, `template-parts/`         |
+| Plugin main file (`Plugin Name:` header) / `composer.json` PSR-4 / `src/`| plugin         | `wp-backend`       | namespaced OOP under `src/` (see 3.1 layers)                                     |
+| Task additionally touches CSS/JS/Gutenberg block code                    | (add) frontend | `wp-frontend`      | —                                                                               |
+
+**Read the matched skill doc from `@everything-wp/skills/<skill>/SKILL.md` before implementing.**
+
+**Front-end performance:** whenever the task touches front-end output (templates,
+`wp_enqueue_*`, `<head>`, fonts, images, CSS/JS) — for **any** project type — also read and
+apply `@everything-wp/rules/performance-lighthouse.md` (render-blocking, font preload,
+next-gen images, defer JS). Note it in the Convention lock line.
+
+**Mandatory declaration output — print this before any codebase recon or implementation:**
+
+```
+## Project Type
+- Type: <block-theme | classic-theme | plugin>
+- Loaded skill: <wp-block-themes | wp-frontend | wp-backend>
+- Convention lock: <the locked conventions from the table>
+```
+
+**Block-theme convention lock — hard rules when Type is `block-theme`:**
+
+- ❌ DO NOT create classic PHP templates (`page.php`, `single.php`, `archive.php`, `index.php` for layout), use `get_header()`/`get_footer()`/`get_template_part()`, or push page layout through `functions.php` enqueues.
+- ✅ DO express structure as `templates/*.html` + `parts/*.html`, style/tokens via `theme.json`, and reusable layout as `patterns/*.php` (block markup). `functions.php` is for registration/hooks only, not layout.
+
+If the signals are ambiguous or conflicting (e.g. both `templates/*.html` and a full classic hierarchy), **stop and ask** rather than guessing.
+
 #### Required reads (always)
 
 1. **`composer.json`** → PSR-4 namespace, autoload roots, dev dependencies (PHPUnit version, test framework)
@@ -91,17 +130,9 @@ Goal: **focused recon, not full repo exploration**. Limit scope to `src/` and mo
 | AJAX                           | One existing AJAX handler, check nonce + capability pattern               |
 | Options / Transients           | Existing wrapper class if any (don't reinvent)                            |
 
-#### Skill auto-detection
-
-Check the project for these signals and read the matching skill doc from
-`@everything-wp/skills/` before implementing — the spec may not mention them:
-
-| Project signal                                            | Auto-load skill    |
-|-----------------------------------------------------------|--------------------|
-| `theme.json` + `templates/*.html` (block theme)           | `wp-block-themes`  |
-| `style.css` with `Theme Name:` header, no `templates/*.html` (classic theme) | `wp-frontend` |
-| Plugin main file (`Plugin Name:` header) / `src/` backend code | `wp-backend`  |
-| Task touches CSS/JS/Gutenberg blocks                      | `wp-frontend`      |
+> Skill auto-detection now lives in **3.0 Project Type Gate** above (non-skippable). The
+> gate already loaded the matching skill and printed the Project Type declaration before
+> this point.
 
 #### Targeted searches
 
@@ -122,7 +153,10 @@ Produce this compact 4-line summary — the act of writing forces synthesis. If 
 - Conflicts: <names/hooks/tables in use, or "none">
 ```
 
-Skip Step 3 only if `src/` is empty.
+The **3.0 Project Type Gate is always required**. Only the codebase-recon sub-steps
+(3.1 required reads / conditional reads / targeted searches / this summary) may be
+skipped when `src/` is empty or absent — which is the normal case for a block theme,
+where the gate's Convention lock is what drives implementation.
 
 ### Step 4: Task Execution
 
@@ -138,7 +172,7 @@ For each unchecked task `- [ ]`:
 
 1. **Announce the task** you're working on
 2. **Check for command reference** — if task has `→ /command-name`, read `@everything-wp/commands/<name>.md` as a pattern reference (do not invoke it)
-3. **Apply project rules** — follow patterns in `@everything-wp/rules/` (nonce/sanitization/capability checks, coding standards)
+3. **Apply project rules** — follow patterns in `@everything-wp/rules/` (nonce/sanitization/capability checks, coding standards). For front-end output (templates/enqueues/fonts/images/CSS/JS) also apply `@everything-wp/rules/performance-lighthouse.md`.
 
 4. **Branch by mode**:
 
