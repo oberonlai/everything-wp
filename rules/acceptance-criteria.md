@@ -123,12 +123,20 @@ Gauntlet, adapted for WP plugins):
 1. **Unit tests** — behavior of pure classes/services.
 2. **Gherkin / acceptance tests** — the Given/When/Then scenarios, as integration tests.
 3. **QA / manual** — the spec's *Manual Test Script* run by a human.
-4. **Coverage** — branch coverage on the new logic (see `wp-essentials.md` §11).
+4. **Coverage** — **diff coverage** on the new logic: ≥80% of the lines this change adds
+   must be covered (`composer test:coverage-gate`, see `wp-essentials.md` §11). This rung is
+   measured, not judged — `/verify` and `/review` read the gate's output, never estimate it.
+   PCOV gives line coverage; 🔴-tier changes on calculation/auth logic should switch to
+   Xdebug for **branch** coverage.
 5. **Mutation testing** — for critical calculation/auth logic, confirm tests actually
    catch faults (optional, high-value paths only).
 6. **Metrics** — cyclomatic complexity / dependency sanity on new code.
 
 Green stops at 1–3 (often just 3). Yellow does 1–4. Red does whatever it takes, up to 6.
+
+Rung 4 is the exception to that ladder: the **diff-coverage gate runs on every tier**,
+because it is cheap and automated. What climbs with the tier is the *kind* of coverage —
+line coverage everywhere, branch coverage for 🔴.
 
 ---
 
@@ -136,5 +144,6 @@ Green stops at 1–3 (often just 3). Yellow does 1–4. Red does whatever it tak
 
 - Write `Given/When/Then` scenarios **before** code — including the rejection paths.
 - Every scenario → at least one passing test (TDD mode).
+- Diff coverage ≥80% on the change, verified by `composer test:coverage-gate` — not estimated.
 - Tag each change 🟢/🟡/🔴; auth/capability/SQL/payment is 🔴 and never downgrades.
 - Review verifies the scenarios are met, not just that the suite is green.

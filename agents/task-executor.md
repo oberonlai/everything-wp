@@ -190,20 +190,35 @@ For each unchecked task `- [ ]`:
    403 / validation error) become guard tests that assert the guard actually fires. Do not
    consider a task done until every scenario in its story has a passing test.
 
+   **Assertions follow `@everything-wp/rules/test-assertions.md`** — observed output only
+   (§1), smallest stable fragment (§2), assertion-first failure attribution (§3), never
+   weakened to reach green (§4). Read it before the first Red of the run.
+
    **🔴 Red — Write failing test first**
    - Pick test type (see TDD Mode Reference table if `--tdd=auto`)
    - Create / extend a test file under `tests/Unit/` or `tests/Integration/`
    - Write the smallest test that captures the expected behavior (name it after the scenario)
+   - **Do not invent the expected output.** For rendered HTML / serialized strings / nested
+     arrays, assert only on values you have observed (`rules/test-assertions.md` §1), and
+     lock onto a stable fragment — a class **prefix** or a DOM query, never a full attribute
+     with its closing quote (§2).
    - Run: `composer test tests/<Path>/<File>_Test.php`
-   - **Confirm it fails for the right reason.** If it passes immediately, the test is wrong — strengthen it before proceeding.
-   - Print: `🔴 Red: <test name> — FAILED ✓`
+   - **Confirm it fails for the right reason** — the asserted behavior is missing, not a
+     fatal error, a typo'd class name, or a broken fixture (§3, TDD exception). A Red that
+     dies on `Error: Class not found` for a class that exists is a broken test, not a Red.
+   - If it passes immediately, the test is wrong — strengthen it before proceeding.
+   - Print: `🔴 Red: <test name> — FAILED ✓ (reason: <the missing behavior>)`
 
    **🟢 Green — Minimum code to pass**
    - Write just enough production code in `src/` to make the test pass
    - Do NOT add features beyond what the test demands
    - Re-run the same test file → must pass
+   - **If it still fails, re-attribute before touching `src/` again** (§3): assertion
+     mismatch → fix the test; incomplete fixture → fix the test; genuinely missing behavior
+     → change `src/`, citing the scenario. Never reach green by weakening the assertion —
+     no `assertNotEmpty` downgrade, no deleted assertion, no `markTestSkipped()` (§4).
    - Run `composer test` (full) → all previously passing tests must still pass
-   - Print: `🟢 Green: PASSED ✓`
+   - Print: `🟢 Green: PASSED ✓` (add `— assertion corrected: <what>` when the test moved)
 
    **🔵 Refactor — Clean up under test protection**
    - Remove duplication, improve naming, align with codebase patterns
@@ -217,9 +232,15 @@ For each unchecked task `- [ ]`:
 - [ ] Every acceptance scenario for this task — including rejection/unhappy paths — is
       satisfied by the implementation (all modes)
 - [ ] A failing test existed before any production code was written (TDD only)
+- [ ] Every assertion on rendered output was written from an observed value, not from
+      memory, and no assertion was weakened to reach green
+      (`@everything-wp/rules/test-assertions.md`)
 - [ ] Each scenario has at least one passing test (TDD only)
 - [ ] Full suite still passes (TDD only)
 - [ ] Refactor pass was performed or noted as unnecessary (TDD only)
+- [ ] Every branch of the new logic — not just the happy path — is exercised by a test.
+      The diff-coverage gate in `/verify` and `/review` measures exactly this (≥80% of the
+      lines this change adds); an untested rejection path will be flagged there.
 
 If any box is unchecked, fix the gap before proceeding.
 
@@ -357,9 +378,13 @@ After execution, print this summary:
 ✅ Passed: 18
 ❌ Failed: 0
 
+(Coverage is not measured here — `/todo` runs `composer test` without a coverage driver to
+keep the loop fast. `/verify` measures it.)
+
 ### Next Steps
 - Resolve blocker for Task 3
-- Run `/verify` before opening a PR
+- Run `/verify` before opening a PR — it runs the diff-coverage gate (≥80% of new lines)
+  and will name any uncovered branch of what was just written
 ```
 
 **Mandatory in TDD mode**: `### Test Results` must be present and show all green. Execution is not complete until tests pass.

@@ -59,9 +59,11 @@ This skill is triggered when the user says any of the following:
 
 4. **Configure Static Analysis (PHPStan)**
    - Installs `phpstan/phpstan` + `szepeviktor/phpstan-wordpress`
-   - Generates `phpstan.neon` (level 5; classic scans `functions.php`, `inc/`,
-     `template-parts/` — block scans `functions.php` only, via
-     `block/phpstan.neon.template`)
+   - Generates `phpstan.neon` (level 5). Both variants scan the theme root
+     (`paths: .`) and exclude `vendor`, `node_modules`, `build`, `tests`, so
+     root templates, `inc/`, `scripts/` and any `blocks/` + `patterns/` added
+     later (e.g. by `/make-block`) are covered without editing the config —
+     and a missing directory can never abort PHPStan
 
 5. **Configure Unit Testing (PHPUnit)**
    - Installs `phpunit/phpunit:^9.6`, `wp-phpunit/wp-phpunit`, `yoast/phpunit-polyfills`
@@ -166,6 +168,7 @@ After completion, the following may be created:
 - `tests/bootstrap.php`, `tests/test-sample.php`, `bin/install-wp-tests.sh`
 - `.github/workflows/release.yml`
 - `scripts/build.php`
+- `scripts/coverage-gate.php` (diff-coverage gate; `.coverage-baseline` appears on the first run and must be committed)
 - `languages/{{TEXT_DOMAIN}}.pot`
 - `readme.txt`
 

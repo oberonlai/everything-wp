@@ -173,7 +173,9 @@ class My_Class {
 3. Refactor and improve (REFACTOR)
 
 ### Coverage Requirement
-- Minimum 80% code coverage
+The single source of truth for coverage thresholds is **§11 Testing Requirements**. In short:
+- **Diff coverage ≥ 80%** — of the executable lines this change adds or modifies
+- **Overall coverage must not regress** below `.coverage-baseline` by more than 0.5 points
 - All public methods must have tests
 - Critical paths must have integration tests
 
@@ -191,17 +193,37 @@ composer test
 
 ## 5. PHPStan Configuration
 
-### Minimum Level: 6
+### Baseline Level: 5
+
+Level 5 is what `/init-plugin` and `/init-theme` generate. Raise it project by
+project once the codebase is clean — do not lower it.
 
 ```neon
-# phpstan.neon.dist
+# phpstan.neon
+includes:
+    # Teaches PHPStan the WordPress function/class signatures. Without this
+    # include the szepeviktor package is installed but has no effect.
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
 parameters:
-    level: 6
+    level: 5
+    # Scan the project root, not a hard-coded directory list: PHPStan aborts
+    # with "Path ... does not exist" when a listed path is missing, and layouts
+    # differ (src/, includes/, blocks/, ...).
     paths:
-        - src
-    bootstrapFiles:
-        - tests/bootstrap.php
+        - .
+    excludePaths:
+        # "(?)" marks the path as optional (PHPStan >= 2.0) — without it PHPStan
+        # aborts when the directory does not exist yet.
+        - vendor
+        - node_modules (?)
+        - build (?)
+        - tests (?)
 ```
+
+> Raising the level on an existing codebase: generate a baseline
+> (`vendor/bin/phpstan analyse --generate-baseline`), commit it, and shrink it
+> over time. Never narrow `paths` to hide errors — a path that later disappears
+> aborts PHPStan entirely.
 
 ### Run Analysis
 ```bash
@@ -214,12 +236,26 @@ composer exec phpstan analyse
 
 ## 11. Testing Requirements
 
-**Rule**: Minimum 70% code coverage for new features
+**Rule**: **diff coverage ≥ 80%** — of the executable lines the current change adds or
+modifies, at least 80% must be covered by tests. Overall coverage additionally may not fall
+more than 0.5 points below `.coverage-baseline` (the ratchet).
+
+Diff coverage, not an absolute overall percentage, is the gate: an existing project can
+never pass an absolute threshold on day one, but every line it *adds* can be tested. This
+is also what `/review` uses to judge whether the tests written during `/todo` are adequate.
 
 ```bash
-composer test           # Run tests
-composer test:coverage  # Check coverage
+composer test                # Run tests (fast, no coverage)
+composer test:coverage       # Run tests with coverage → build/coverage/clover.xml
+composer test:coverage-gate  # Run coverage, then enforce the thresholds
 ```
+
+`test:coverage` needs a coverage driver: **PCOV** (`pecl install pcov`, fast, line coverage)
+or **Xdebug** (`XDEBUG_MODE=coverage`, slower, adds branch coverage). Without one, the gate
+exits with code **2 = cannot measure** — which is neither a pass nor a failure. Never report
+a coverage number that did not come from an actual gate run.
+
+Gate exit codes: `0` pass · `1` below threshold or regressed · `2` cannot measure.
 
 **Critical features that must have tests**:
 - Plugin activation/deactivation
@@ -228,7 +264,9 @@ composer test:coverage  # Check coverage
 - REST API endpoints
 - Security (nonces, capabilities)
 
-**For complete testing guide**: See `@wp-backend/testing.md`
+**For the depth ladder** (when to climb from unit tests to branch coverage or mutation testing): see `@everything-wp/rules/acceptance-criteria.md` §4.
+
+**For how assertions are written and how a red test is diagnosed** (observe the real output before asserting; a newly failing test is the assertion's fault until proven otherwise; never weaken an assertion to reach green): see `@everything-wp/rules/test-assertions.md`.
 
 ---
 
@@ -284,6 +322,108 @@ Carry the initiator through `state` (survives iOS / in-app cross-browser hand-of
 
 Origin: distilled from `woocommerce-notify` LINE-login OAuth binding CSRF fix (2026-07-31).
 
+### Custom-Capability CPTs for Privileged / Synced Content
+
+A CPT whose save triggers a privileged action (calling an external API with site-wide credentials, writing to another system) must **not** inherit the default `post` capabilities — otherwise any Contributor/Author/Editor can create/edit it and reach that action with the admin's credentials. Register a distinct `capability_type` + `map_meta_cap` and grant the derived caps to trusted roles only.
+
+```php
+// ❌ WRONG — inherits edit_posts; a Contributor can create the CPT and trigger the global-token sync.
+register_post_type( 'dobbiz_vendor', array( 'public' => true ) );
+
+// ✅ CORRECT — own capabilities, granted to administrator only.
+register_post_type(
+	'dobbiz_vendor',
+	array(
+		'capability_type' => array( 'dobbiz_vendor', 'dobbiz_vendors' ),
+		'map_meta_cap'    => true,
+	)
+);
+// Then grant create_dobbiz_vendors, edit_others_dobbiz_vendors, … to the administrator role.
+```
+
+The front-end owner dashboard authors posts directly (`wp_insert_post`), so it is unaffected by these caps; only wp-admin editing is gated.
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
+### Never Persist Recoverable Passwords / Tokens in Options or Postmeta
+
+Generated login passwords, bearer tokens and external secrets must never be stored as plaintext — any DB/backup read, or any user who can edit the post, then owns them. Prefer a one-time reset link; if a value must be retrievable, encrypt at rest and render it masked/read-only, gated by capability.
+
+```php
+// ❌ WRONG — plaintext, and rendered in a normal editable text input.
+update_post_meta( $vendor_id, '_biz_login_password', $password );
+
+// ✅ CORRECT — encrypted at rest (sodium secretbox), decrypted only to show masked + read-only.
+update_post_meta( $vendor_id, '_biz_login_password', $store->encrypt( $password ) );
+```
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
+### Serialize AJAX-Driven + wp-cron Batch Jobs With an Atomic Lock
+
+When a batch job is driven by both a browser AJAX poller and a wp-cron backstop (cron handlers register on every request), the two can process the same queue unit concurrently — a lost-update on the shared transient causes duplicated records and corrupted tallies. Wrap each run in an atomic lock keyed by job id.
+
+```php
+// ✅ CORRECT — atomic acquire via INSERT IGNORE on the unique options.option_name (core WP_Upgrader pattern).
+if ( ! $lock->acquire( $job_id ) ) {
+	return; // Another driver holds it; it drains the queue and reschedules if needed.
+}
+try {
+	// Read transient, process a slice, write it back.
+} finally {
+	$lock->release( $job_id );
+}
+```
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
+### Attachment IDs From Requests Must Be Type- and Owner-Checked
+
+A front-end field carrying an attachment ID (logo, gallery CSV, featured image) must be validated before use — `absint()` alone lets a user pin another account's media, or any attachment on the site, onto their own public page (IDOR). Confirm it is an `attachment` the current user owns, and gate media writes on `upload_files`.
+
+```php
+// ❌ WRONG — any attachment id on the site is accepted.
+update_post_meta( $vendor_id, '_dobbiz_logo', absint( $_POST['logo'] ) );
+
+// ✅ CORRECT — capability gate + owned-attachment guard.
+if ( current_user_can( 'upload_files' ) && $this->is_owned_attachment( $id, $user_id ) ) {
+	update_post_meta( $vendor_id, '_dobbiz_logo', $id );
+}
+```
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
+### Resource-Scoped REST Routes Must Verify the Child Belongs to the URL Parent
+
+For a route like `/vendors/{slug}/goods/{uuid}`, resolving the child by `{uuid}` alone ignores `{slug}` — any parent path can then read, delete or re-parent another parent's child. Resolve the parent and confirm the relationship before acting; 404 on mismatch.
+
+```php
+// ❌ WRONG — uuid-only lookup ignores the {slug} scope in the URL.
+$goods = $repo->find_by_key( $request['uuid'] );
+
+// ✅ CORRECT — confirm the goods belongs to the vendor named in the path.
+if ( ! $goods instanceof WP_Post || (int) get_post_meta( $goods->ID, '_dobbiz_vendor_id', true ) !== $vendor->ID ) {
+	return new WP_Error( 'not_found', '', array( 'status' => 404 ) );
+}
+```
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
+### Guard Remote Image Sideloading Against SSRF, Then Cap Size and Timeout
+
+`download_url()` does not block link-local `169.254.0.0/16` (cloud metadata) or arbitrary internal hosts. When the URL comes from an external payload, reject hosts resolving to a private/reserved IP, use a short timeout, and cap the downloaded size.
+
+```php
+// ✅ CORRECT — reject non-public hosts before downloading.
+$ip = filter_var( $host, FILTER_VALIDATE_IP ) ? $host : gethostbyname( $host );
+if ( filter_var( $ip, FILTER_VALIDATE_IP ) && false === filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+	return 0; // Private, reserved or link-local.
+}
+$tmp = download_url( $url, 20 ); // Bounded timeout; then reject via filesize() over the cap.
+```
+
+Origin: distilled from `dobbiz-biz` full-plugin `/code-review` fix (2026-08-25).
+
 ---
 
 ## Quick Checklist
@@ -297,8 +437,13 @@ Before committing code:
 - [ ] Database queries use `$wpdb->prepare()`
 - [ ] Permission checks in place
 - [ ] OAuth/social-login callback binds on signed initiator, not landing session
+- [ ] Privileged/synced CPTs use custom capabilities (not default `post`)
+- [ ] No recoverable passwords/tokens stored in plaintext
+- [ ] Request-supplied attachment IDs are owner-checked; media writes gated on `upload_files`
+- [ ] Resource-scoped REST routes verify the child belongs to the URL parent
+- [ ] Remote sideloading blocks private/link-local hosts and caps size/timeout
 - [ ] Visibility declared on all class members
-- [ ] Tests written and passing (≥70% coverage)
+- [ ] Tests written and passing (diff coverage ≥80%, overall not regressed)
 - [ ] PHPStan level 5 passes
 
 ---

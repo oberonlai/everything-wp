@@ -44,7 +44,9 @@ The agent parses PHPUnit output to extract:
 - Number of tests run
 - Passed/Failed/Skipped counts
 - Failure details
-- Coverage percentage (if enabled)
+
+`/test` deliberately runs without a coverage driver so the dev loop stays fast — it reports
+no coverage number. Run `/verify` (or `composer test:coverage-gate`) when you need coverage.
 
 ### Step 3: Analyze Failures
 
@@ -53,6 +55,18 @@ For each failing test:
 - Identify expected vs actual values
 - Locate the source code causing failure
 - Determine root cause
+
+**Failures are attributed assertion-first** (`@everything-wp/rules/test-assertions.md` §3).
+A newly written test that goes red is most often a wrong assertion, not wrong code — so the
+order is fixed:
+
+1. assertion does not match the real output → fix the test
+2. incomplete fixture / setup (table, hook, block not registered) → fix the test
+3. the implementation is genuinely wrong → only then may `src/` change, and only with the
+   expected value cited from the spec scenario or documented contract
+
+The fix never weakens the assertion (§4): no downgrade to `assertNotEmpty`, no deleted
+assertion, no `markTestSkipped()`. Each reported fix states which side moved — test or `src/`.
 
 ### Step 4: Fix Loop
 
@@ -87,8 +101,10 @@ Actual: null
 
 Analysis:
 - Location: src/Repository/Orders_Repository.php:45
-- Cause: create() method does not set default status
-- Suggested fix: Add 'status' => 'pending' to $defaults array
+- Cause: (3) implementation wrong — spec scenario "Given no status is supplied,
+  Then the order is created as pending"
+- Suggested fix: Add 'status' => 'pending' to $defaults array  → src/ changes,
+  assertion unchanged
 
 Should I fix this issue? [Y/n]
 ────────────────────────────────────────
@@ -112,7 +128,6 @@ Should I fix this issue? [Y/n]
 PHPUnit Test Results
 
 ✅ 15 tests passed
-📊 Coverage: 87%
 ⏱️ Duration: 2.3s
 
 All tests passed!
@@ -125,7 +140,6 @@ PHPUnit Test Results
 
 ✅ Passed: 13 tests
 ❌ Failed: 2 tests
-📊 Coverage: 75%
 
 Failure analysis:
 [See details above]

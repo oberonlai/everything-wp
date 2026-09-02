@@ -17,7 +17,7 @@ Backend/server-side WordPress development including PHP coding standards, archit
 - **[Performance Optimization](./performance.md)** - Backend performance optimization
 
 ### Development Workflow
-- **[Testing Guide](./testing.md)** - Unit testing, coverage requirements, and best practices
+- **Testing & coverage** - see `@everything-wp/rules/wp-essentials.md` §11 (diff-coverage threshold, gate exit codes) and `@everything-wp/rules/acceptance-criteria.md` §4 (test gauntlet)
 - **[PHPStan Setup](./phpstan.md)** - Static analysis configuration and usage
 
 ### Deployment

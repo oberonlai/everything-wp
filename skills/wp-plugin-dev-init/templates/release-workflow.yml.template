@@ -23,12 +23,18 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          # Full history so the coverage gate can diff against the previous commit.
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
           tools: phpunit-polyfills:1.1
+          # PCOV only on the version that runs the coverage gate; the other matrix
+          # legs stay driver-free so they run at full speed.
+          coverage: ${{ matrix.php-version == '8.2' && 'pcov' || 'none' }}
 
       - name: Install dependencies
         run: composer install
@@ -41,6 +47,13 @@ jobs:
 
       - name: Run tests
         run: composer test
+
+      # Coverage gate — fails the build when new code is untested or overall
+      # coverage regresses below .coverage-baseline. CI must have a driver: an
+      # exit code of 2 (cannot measure) is treated as a failure here, unlike local runs.
+      - name: Coverage gate
+        if: matrix.php-version == '8.2'
+        run: composer test:coverage-gate
 
   release:
     name: Build and Release

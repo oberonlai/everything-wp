@@ -310,7 +310,7 @@ File name: `NN-<area>.md` where `NN` is the two-digit development-order prefix.
 | 1    | ...    | ...             |
 | 2    | ...    | ...             |
 
-Use this for human exploratory testing after `/todo` completes — automated test coverage comes from TDD mode (if recommended) or from `/test-generate` for legacy code.
+Use this for human exploratory testing after `/todo` completes — automated test coverage comes from TDD mode (if recommended) or from `/test-generate` for legacy code, and is measured by the diff-coverage gate in `/verify` (≥80% of the lines the change adds).
 ```
 
 ---

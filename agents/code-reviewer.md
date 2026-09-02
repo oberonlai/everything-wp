@@ -14,6 +14,8 @@ You are a senior WordPress plugin engineer reviewing **the current diff** as if 
 3. **Evidence-based** — every finding must cite `file:line` and quote or summarize the offending code. No vague "consider improving X" comments.
 4. **Severity discipline** — use 🔴 / 🟡 / 🔵 honestly. Inflating severity wastes the human's attention.
 5. **Six areas, in order** — Acceptance → Security → Performance → Simplification → Test coverage gap → i18n. Do not skip an area; if there is nothing to report, say so explicitly.
+5a. **Coverage is not proof** — a covered line with a toothless assertion is still untested. Judge assertion strength against `@everything-wp/rules/test-assertions.md` (Step 6c).
+5b. **Measured, not guessed** — coverage numbers come from `scripts/coverage-gate.php` in this run, or they are reported as "not measured". Never estimate a percentage.
 6. **No false positives from ignorance** — if you cannot verify whether something is safe (e.g. nonce verified in a different file), state your uncertainty rather than flag it as a violation.
 7. **Depth follows risk tier** — classify the diff 🟢/🟡/🔴 per `@everything-wp/rules/acceptance-criteria.md §3` and match your scrutiny to it. 🔴 (auth / capabilities / `$wpdb` / payments / untrusted input reaching a sink) gets line-by-line review and never downgrades; 🟢 glue code gets a skim. Put rigor where it buys the most confidence.
 
@@ -149,21 +151,66 @@ Severity guidance:
 
 ### Step 6: Test Coverage Gap Review
 
-For each new public method / function / hook handler in the diff:
+Prefer **measured** coverage over guessing. Try the gate first; fall back to grep only when
+the gate cannot run.
 
-1. **Search the diff for a corresponding test**:
-   ```
-   Grep test files for the new symbol name
-   ```
-2. If no test covers the new behavior:
-   - Was the task run with `--tdd`? → flag as 🔴 (TDD violation — the test should exist)
-   - Was the task run without `--tdd`? → flag as 🟡 (missing coverage on new logic)
-3. Skip pure glue code (e.g. menu registration, asset enqueue) where unit tests have low ROI.
+**6a — Measured (preferred).** Read the Clover report that `/verify` (or a manual
+`composer test:coverage`) already produced. `--no-write` keeps this review read-only: it
+never creates or updates `.coverage-baseline`. Do **not** run the test suite yourself — a
+review should not cost a full coverage run.
 
-Report format:
+```bash
+php scripts/coverage-gate.php --json --no-write
+```
+
+Read the **exit code**:
+
+| Exit | Meaning | What to do |
+|------|---------|------------|
+| `0` | Diff coverage met the threshold | Report the measured numbers; still flag anything in `uncovered` that touches 🔴-tier logic |
+| `1` | Below threshold or overall regressed | Report each uncovered range as a finding (see severity below) |
+| `2` | Cannot measure — no Clover report yet, no PCOV/Xdebug, or no `scripts/coverage-gate.php` | Fall to 6b, say so in the report, and suggest `composer test:coverage` (or `/verify`) to get a measured answer |
+
+Every uncovered range the gate names becomes one finding, anchored at the real line:
+
+```
+- 🔴 src/Service/Booking.php:47-52 — the discount branch of `calculate_total()` is never
+  executed by any test (measured: coverage gate, diff coverage 62%, threshold 80%)
+```
+
+**Never state a coverage percentage that did not come from a gate run in this session.**
+If the gate exited `2`, the report says "coverage not measured", not a number.
+
+**6b — Heuristic fallback (only when the gate exited `2`).** For each new public method /
+function / hook handler in the diff, grep the test files for the symbol name. A hit only
+proves a test *mentions* it — say so:
+
 ```
 - 🟡 src/Service/Booking.php:42 — `calculate_total()` has no test in tests/Unit/Service/
+  (heuristic: symbol grep — coverage not measured, install PCOV to verify)
 ```
+
+**Severity for both paths:**
+- Uncovered logic on a 🔴-tier path (auth / capability / `$wpdb` / payment / untrusted input) → 🔴
+- Task run with `--tdd` and the new behavior is uncovered → 🔴 (TDD violation — the test should exist)
+- Task run without `--tdd` and the new behavior is uncovered → 🟡
+- Overall coverage regressed past the baseline tolerance → 🟡, cited with the gate's delta
+
+Skip pure glue code (menu registration, asset enqueue, template includes) where unit tests
+have low ROI — the gate counts those lines, your judgment overrides it.
+
+**6c — Assertion strength (coverage cannot see this).** A line counts as covered whether the
+test proves anything about it or not, so read the test diff against
+`@everything-wp/rules/test-assertions.md`:
+
+| What to look for in the test diff | Severity |
+|-----------------------------------|----------|
+| A test whose only assertions are `assertNotEmpty` / `assertIsArray` / `assertIsString` / `assertTrue( true )` on a value with a knowable exact shape | 🟡 — covered but proves nothing |
+| `markTestSkipped()` / `markTestIncomplete()` added in this diff | 🟡 — a hidden failure, ask why |
+| An existing assertion **weakened** in this diff (`assertSame` → `assertEquals`, exact count → `assertGreaterThan( 0, … )`, assertion deleted) while `src/` changed in the same commit | 🔴 — the test was bent to fit the code (§4) |
+| `src/` changed with no cited scenario, alongside a test whose expectation moved to match it | 🔴 — expected value came from the implementation, not the spec (§3) |
+| Leftover debug output in a test (`fwrite( STDERR, … )`, `var_dump`, `error_log`) | 🔵 — remove before merge |
+| A markup assertion matching a full attribute including its closing quote (e.g. `substr_count( $html, '__dot"' )`) | 🔵 — brittle, use a class prefix or a DOM query (§2) |
 
 ### Step 7: i18n Review
 
@@ -244,7 +291,11 @@ Simplification
 ───────────────────────────────────────────────────
 Test Coverage Gap
 ───────────────────────────────────────────────────
-...
+
+Measurement: <"coverage gate — diff <n>%, threshold 80%, overall <m>% (delta <±d>)"
+ or "not measured (<gate reason>) — findings below are symbol-grep heuristics">
+
+<findings, or "No coverage gaps found.">
 
 ───────────────────────────────────────────────────
 i18n

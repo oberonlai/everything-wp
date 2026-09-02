@@ -21,7 +21,7 @@ environment, following the official WordPress Theme Handbook.
 1. **Detect Mode** — Greenfield (new theme) vs Augment (existing theme), and the theme type (classic vs block)
 2. **Collect Theme Information** — via AskUserQuestion (Greenfield only)
 3. **Generate Files** — from templates in the skill's `templates/` folder
-4. **Configure Tooling** — PHPCS, PHPStan, PHPUnit, i18n, GitHub Actions, build script
+4. **Configure Tooling** — PHPCS, PHPStan, PHPUnit + coverage gate, i18n, GitHub Actions, build script
 5. **Verify** — run `composer phpcs`, `composer phpstan`, `composer test`, `composer build`
 
 ## When to Use
@@ -232,13 +232,14 @@ Step 0. Replace all `{{PLACEHOLDER}}` tokens.
 |---|------|----------|-----------|---------|
 | 9 | `readme.txt` | `readme.txt.template` | ✅ Generate | 🟡 Ask if exists |
 | 10 | `.phpcs.xml.dist` | `phpcs.xml.dist.template` | ✅ Generate | 🟡 Ask if exists |
-| 11 | `phpstan.neon` | `phpstan.neon.template` (classic) / `block/phpstan.neon.template` (block — scans `functions.php` only) | ✅ Generate | 🟡 Ask if exists |
+| 11 | `phpstan.neon` | `phpstan.neon.template` (classic) / `block/phpstan.neon.template` (block) — both scan the theme root (`paths: .`) minus `vendor`, `node_modules`, `build`, `tests` | ✅ Generate | 🟡 Ask if exists |
 | 12 | `phpunit.xml.dist` | `phpunit.xml.dist.template` | ✅ Generate | 🟡 Ask if exists |
 | 13 | `tests/bootstrap.php` | `tests/bootstrap.php.template` (theme-aware) | ✅ Generate | 🟡 Ask if exists |
 | 14 | `tests/test-sample.php` | `tests/test-sample.php.template` | ✅ Generate | 🟡 Ask if exists |
 | 15 | `bin/install-wp-tests.sh` | `bin/install-wp-tests.sh` (copy, no placeholders) | ✅ Copy | 🟡 Ask if exists |
 | 16 | `.github/workflows/release.yml` | `release-workflow.yml.template` | ✅ Generate | 🟡 Ask if exists |
 | 17 | `scripts/build.php` | `build.php.template` | ✅ Generate | 🟡 Ask if exists |
+| 18 | `scripts/coverage-gate.php` | `coverage-gate.php.template` (copy, no placeholders) | ✅ Copy | 🟡 Ask if exists |
 
 > **`screenshot.png`**: this is a binary image the skill cannot generate. Remind
 > the user to add one (recommended 1200×900) at the theme root.
@@ -256,7 +257,39 @@ values if the user wants them.
    This adds require-dev (PHPCS/WPCS/PHPCompatibilityWP + the phpcs installer,
    PHPStan + `szepeviktor/phpstan-wordpress`, PHPUnit 9.6 + `wp-phpunit` +
    `yoast/phpunit-polyfills`), scripts (`phpcs`, `phpcbf`, `phpstan`, `test`,
-   `test:install`, `build`, `make-pot`), and allow-plugins config.
+   `test:install`, `test:coverage`, `test:coverage-gate`, `build`, `make-pot`), and
+   allow-plugins config.
+
+   **Coverage driver** — `test:coverage` produces nothing without one. Check with
+   `php -m | grep -iE 'pcov|xdebug'`. The options are:
+   - `pecl install pcov` — recommended: 2–5× faster than Xdebug, line coverage only
+   - `pecl install xdebug` — slower, but adds branch coverage for 🔴-tier logic
+   - Containers: `wp-env start --xdebug` / `ddev xdebug on`
+
+   **If no driver is found, ask before installing anything.** PCOV is a PHP extension, not a
+   Composer package: installing it compiles an extension and may write to `php.ini`, affecting
+   every project on that machine. Use AskUserQuestion:
+
+   > "No coverage driver (PCOV/Xdebug) found. `composer test:coverage` will produce no report
+   > and the coverage gate will report N/A. Install PCOV now?"
+   > - **Yes, install PCOV (recommended)** — runs `pecl install pcov`; affects this machine's PHP, not just this project
+   > - **No, I'll install it later** — init continues; coverage stays unmeasured until you do
+
+   On **Yes**:
+   1. Run `pecl install pcov`. If `pecl` is unavailable, stop and offer
+      `brew install shivammathur/extensions/pcov@<php-version>` instead.
+      On a build failure, name the usual cause (missing `autoconf` / php dev headers).
+   2. **Verify with `php -m | grep -ix pcov`** — `pecl` does not always add the `extension=`
+      line, so a successful install is not proof the driver is active.
+   3. If it is still missing, locate the ini with
+      `php -r '$f = php_ini_loaded_file(); echo ( false === $f ) ? "" : $f;'` and ask a second
+      time before appending `extension=pcov.so` to it — back the file up first.
+
+   Either answer lets init finish. A missing driver is never a blocker; it only means `/verify`
+   and `/review` report coverage as `N/A` until one exists.
+
+   `init.sh` performs this same flow interactively (`check_coverage_driver` +
+   `offer_install_coverage_driver`), so the Augment path asks the same questions.
 
 2. **Install dependencies:**
    ```bash
@@ -280,6 +313,38 @@ values if the user wants them.
    `.phpcs.cache`, `phpunit.xml`, `.phpunit.result.cache`, `/node_modules/`,
    `*.bak.*`.
 
+   > Coverage reports land in `build/coverage/`, already covered by `/build/`.
+   > **`.coverage-baseline` must stay in version control** — it is the shared floor
+   > the ratchet compares against, so never add it to `.gitignore`.
+
+### Adding the coverage gate to an already-initialized theme
+
+A theme that was set up before the coverage gate existed does not need a full re-init.
+Re-running `/init-theme` in Augment mode works and is safe — every existing file is
+skipped unless you say otherwise, and `setup-composer.php` only *adds* the two missing
+scripts (an existing `test` you customized is preserved with a warning) — but it also
+re-runs `composer install`, which may touch `composer.lock`.
+
+The narrower path is these three steps:
+
+```bash
+# 1. The gate script.
+mkdir -p scripts
+cp @everything-wp/skills/wp-theme-dev-init/templates/coverage-gate.php.template scripts/coverage-gate.php
+
+# 2. The <coverage> section. Idempotent, backs up first, and inserts as plain text so
+#    the file keeps its own indentation — the diff is the added lines only.
+php @everything-wp/skills/wp-theme-dev-init/scripts/patch-phpunit-coverage.php phpunit.xml.dist "inc"
+
+# 3. Two composer scripts (add by hand, or re-run setup-composer.php):
+#    "test:coverage":      "XDEBUG_MODE=coverage phpunit --coverage-clover=build/coverage/clover.xml"
+#    "test:coverage-gate": ["@test:coverage", "php scripts/coverage-gate.php"]
+```
+
+Then `composer test:coverage-gate` once to record `.coverage-baseline`, and commit it.
+On a legacy theme that first run may report a low overall percentage — that is the point
+of the ratchet: the floor is wherever you are today, and only the *new* lines must hit 80%.
+
 ### Step 5: Verify
 
 ```bash
@@ -287,8 +352,19 @@ composer phpcs        # coding standards (run phpcbf to auto-fix)
 composer phpstan      # static analysis
 composer test:install # ⚠️ drops & recreates the test DB — confirm first
 composer test         # PHPUnit
+composer test:coverage-gate # coverage + diff-coverage threshold (needs PCOV/Xdebug)
 composer build        # produces build/{{THEME_SLUG}}-v<version>.zip
 ```
+
+> The first `test:coverage-gate` run creates `.coverage-baseline` from the current
+> overall coverage and passes. Commit that file — from then on it is the floor that
+> coverage may not fall more than 0.5 points below.
+
+> **Augment mode + PHPStan**: `phpstan.neon` scans the whole theme root, so an
+> existing theme with legacy PHP may report a large error backlog on the first
+> run. Do not narrow `paths` to silence it (a path that later disappears aborts
+> PHPStan entirely) — run `vendor/bin/phpstan analyse --generate-baseline`
+> instead, commit `phpstan-baseline.neon`, and fix the backlog over time.
 
 > **⚠️ Data-loss warning**: `bin/install-wp-tests.sh` drops and recreates the
 > configured test database (`wordpress_test` by default). Confirm the name does

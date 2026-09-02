@@ -378,10 +378,42 @@ Based on user selection, install the corresponding packages:
 | Tool | Composer Command |
 |------|------------------|
 | PHPUnit | `composer require --dev phpunit/phpunit:^9.6 wp-phpunit/wp-phpunit:^6.9 yoast/phpunit-polyfills:^2.0` |
-| PHPStan | `composer require --dev phpstan/phpstan szepeviktor/phpstan-wordpress` |
+| Coverage driver (PHP extension, not Composer) | `pecl install pcov` (recommended) or `pecl install xdebug` |
+| PHPStan | `composer require --dev "phpstan/phpstan:^2.0" "szepeviktor/phpstan-wordpress:^2.0"` |
 | PHP_CodeSniffer + WPCS | `composer require --dev squizlabs/php_codesniffer wp-coding-standards/wpcs phpcompatibility/phpcompatibility-wp dealerdirect/phpcodesniffer-composer-installer` |
 
 **Note**: PHPUnit 9.6 is recommended for WordPress compatibility. PHPUnit 10/11 have compatibility issues with the WordPress test suite.
+
+**Coverage driver**: PHPUnit cannot measure coverage without PCOV or Xdebug — `composer test:coverage` silently produces no report, and the coverage gate then exits `2` (cannot measure). Detect it with `php -m | grep -iE 'pcov|xdebug'`. The options are:
+- `pecl install pcov` — recommended: 2–5× faster than Xdebug, line coverage only
+- `pecl install xdebug` — slower, but adds branch coverage for 🔴-tier logic
+- Containers: `wp-env start --xdebug` / `ddev xdebug on`
+
+**If no driver is found, ask before installing anything.** PCOV is a PHP extension, not a
+Composer package: installing it compiles an extension and may write to `php.ini`, affecting
+every project on that machine. Use AskUserQuestion:
+
+> "No coverage driver (PCOV/Xdebug) found. `composer test:coverage` will produce no report
+> and the coverage gate will report N/A. Install PCOV now?"
+> - **Yes, install PCOV (recommended)** — runs `pecl install pcov`; affects this machine's PHP, not just this project
+> - **No, I'll install it later** — init continues; coverage stays unmeasured until you do
+
+On **Yes**:
+1. Run `pecl install pcov`. If `pecl` is unavailable, stop and offer
+   `brew install shivammathur/extensions/pcov@<php-version>` instead.
+   On a build failure, name the usual cause (missing `autoconf` / php dev headers).
+2. **Verify with `php -m | grep -ix pcov`** — `pecl` does not always add the `extension=`
+   line, so a successful install is not proof the driver is active.
+3. If it is still missing, locate the ini with
+   `php -r '$f = php_ini_loaded_file(); echo ( false === $f ) ? "" : $f;'` and ask a second
+   time before appending `extension=pcov.so` to it — back the file up first.
+
+Either answer lets init finish. A missing driver is never a blocker; it only means `/verify`
+and `/review` report coverage as `N/A` until one exists.
+
+`init.sh` performs this same flow interactively (`check_coverage_driver` +
+`offer_install_coverage_driver`), so the Augment path asks the same questions.
+
 
 **Build Script Setup:**
 
@@ -519,6 +551,37 @@ After collecting information, replace placeholders in templates:
 | `{{PLUGIN_PREFIX}}` | Plugin prefix for constants (e.g., "MY_AWESOME_PLUGIN") |
 | `{{PLUGIN_CONST_PREFIX}}` | Plugin constant prefix in UPPER_CASE |
 | `{{PLUGIN_FUNCTION_PREFIX}}` | Plugin function prefix in snake_case |
+| `{{AUTOLOAD_DIR}}` | PSR-4 autoload directory (default: "src") |
+| `{{REQUIRES_PHP}}` | Minimum PHP version from the plugin header (default: "8.0") |
+| `{{REQUIRES_WP}}` | Minimum WordPress version from the plugin header (default: "6.4") |
+
+### Adding the coverage gate to an already-initialized plugin
+
+A plugin that was set up before the coverage gate existed does not need a full re-init.
+Re-running `/init-plugin` in Augment mode works and is safe — every existing file is
+skipped unless you say otherwise, and `setup-composer.php` only *adds* the two missing
+scripts (an existing `test` you customized is preserved with a warning) — but it also
+re-runs `composer install`, which may touch `composer.lock`.
+
+The narrower path is these three steps:
+
+```bash
+# 1. The gate script.
+mkdir -p scripts
+cp @everything-wp/skills/wp-plugin-dev-init/templates/coverage-gate.php.template scripts/coverage-gate.php
+
+# 2. The <coverage> section. Idempotent, backs up first, and inserts as plain text so
+#    the file keeps its own indentation — the diff is the added lines only.
+php @everything-wp/skills/wp-plugin-dev-init/scripts/patch-phpunit-coverage.php phpunit.xml.dist "src"
+
+# 3. Two composer scripts (add by hand, or re-run setup-composer.php):
+#    "test:coverage":      "XDEBUG_MODE=coverage phpunit --coverage-clover=build/coverage/clover.xml"
+#    "test:coverage-gate": ["@test:coverage", "php scripts/coverage-gate.php"]
+```
+
+Then `composer test:coverage-gate` once to record `.coverage-baseline`, and commit it.
+On a legacy plugin that first run may report a low overall percentage — that is the point
+of the ratchet: the floor is wherever you are today, and only the *new* lines must hit 80%.
 
 ### Step 4: Files to Generate
 
@@ -536,6 +599,8 @@ Using templates from `@everything-wp/skills/wp-plugin-dev-init/templates/`. **Ap
 | 8 | `phpstan.neon` | inline (if PHPStan selected) | ✅ Generate | 🟡 Ask if exists — never overwrite user's custom level / baseline / ignore patterns |
 | 9 | `.phpcs.xml.dist` | inline (if PHPCS selected) | ✅ Generate | 🟡 Ask if exists — never overwrite user's custom ruleset |
 | 10 | `languages/{{TEXT_DOMAIN}}.pot` | `wp i18n make-pot` | ✅ Generate | 🟡 Ask if exists — `.pot` is regenerable but may contain hand-edited headers |
+| 11 | `scripts/coverage-gate.php` | `coverage-gate.php.template` (copy, no placeholders; if PHPUnit selected) | ✅ Copy | 🟡 Ask if exists |
+| 12 | `phpunit.xml.dist` `<coverage>` section | `scripts/patch-phpunit-coverage.php` (idempotent injection) | ✅ Patch | 🟢 Patch — no-op when a `<coverage>` section already exists |
 
 ### Step 5: Additional Setup
 
@@ -559,8 +624,11 @@ After generating files:
 
    If PHPStan selected:
    ```bash
-   composer require --dev phpstan/phpstan szepeviktor/phpstan-wordpress
+   composer require --dev "phpstan/phpstan:^2.0" "szepeviktor/phpstan-wordpress:^2.0"
    ```
+
+   > PHPStan must be `^2.0`: the `phpstan.neon` below uses the `(?)` optional-path
+   > syntax in `excludePaths`, which PHPStan 1.x rejects with a config error.
 
    If PHP_CodeSniffer + WPCS selected:
    ```bash
@@ -573,6 +641,8 @@ After generating files:
      "scripts": {
        "test": "phpunit",                    // if PHPUnit selected
        "test:install": "bash bin/install-wp-tests.sh wordpress_test root '' localhost latest",  // if PHPUnit selected
+       "test:coverage": "XDEBUG_MODE=coverage phpunit --coverage-clover=build/coverage/clover.xml",  // if PHPUnit selected
+       "test:coverage-gate": ["@test:coverage", "php scripts/coverage-gate.php"],  // if PHPUnit selected
        "phpstan": "phpstan analyse",         // if PHPStan selected
        "phpcs": "phpcs",                     // if PHPCS selected
        "phpcbf": "phpcbf",                   // if PHPCS selected
@@ -632,32 +702,52 @@ After generating files:
 
    **Augment mode**: for `phpstan.neon` and `.phpcs.xml.dist`, follow Step 4's matrix — ask before overwriting any existing file.
 
+   Both files ship as templates in
+   `@everything-wp/skills/wp-plugin-dev-init/templates/` (`phpstan.neon.template`,
+   `phpcs.xml.dist.template`) and are what `scripts/init.sh` writes — copy from
+   there rather than retyping, so the two paths cannot drift.
+
    If PHPStan selected and `phpstan.neon` does not exist, create:
    ```neon
    includes:
        - vendor/szepeviktor/phpstan-wordpress/extension.neon
    parameters:
        level: 5
+       # Scan the whole plugin root instead of a hard-coded directory list —
+       # PHPStan aborts with "Path ... does not exist" when a listed path is
+       # missing, and a plugin's layout (includes/, src/, admin/, ...) varies.
        paths:
            - .
        excludePaths:
+           # "(?)" marks the path as optional (PHPStan >= 2.0). Without it PHPStan
+           # aborts when an excluded directory does not exist yet — build/ only
+           # appears after `composer build`, node_modules/ only with an npm setup.
            - vendor
-           - tests
+           - node_modules (?)
+           - build (?)
+           # tests/ depends on the WP test framework (WP_UnitTestCase), which only
+           # exists after `composer test:install` puts it in /tmp/wordpress-tests-lib.
+           # That path differs between CI and local machines — same reasoning as the
+           # /tests/* exclude in .phpcs.xml.dist.
+           - tests (?)
    ```
 
    If PHPCS selected and `.phpcs.xml.dist` does not exist, create:
    ```xml
    <?xml version="1.0"?>
    <ruleset name="WordPress Plugin Coding Standards">
-       <description>A custom set of rules to check for a WordPress plugin.</description>
+       <description>Coding standards for the {{PLUGIN_NAME}} plugin.</description>
+
        <file>.</file>
+
+       <!-- Directories that are not plugin source or are compiled/vendored output. -->
        <exclude-pattern>/vendor/*</exclude-pattern>
-       <exclude-pattern>/tests/*</exclude-pattern>
        <exclude-pattern>/node_modules/*</exclude-pattern>
-       <exclude-pattern>/.claude/*</exclude-pattern>
-       <exclude-pattern>/scripts/*</exclude-pattern>
        <exclude-pattern>/build/*</exclude-pattern>
+       <exclude-pattern>/scripts/*</exclude-pattern>
+       <exclude-pattern>/tests/*</exclude-pattern>
        <exclude-pattern>/bin/*</exclude-pattern>
+       <exclude-pattern>/.claude/*</exclude-pattern>
        <!-- Local env configs (wp-env / DDEV) — not part of plugin source. -->
        <exclude-pattern>/.wp-env/*</exclude-pattern>
        <exclude-pattern>/.ddev/*</exclude-pattern>
@@ -668,17 +758,20 @@ After generating files:
        <arg name="extensions" value="php"/>
        <arg name="parallel" value="8"/>
 
-       <config name="testVersion" value="8.0-"/>
+       <!-- Check PHP cross-version compatibility down to the plugin's minimum. -->
+       <config name="testVersion" value="{{REQUIRES_PHP}}-"/>
        <rule ref="PHPCompatibilityWP"/>
 
-       <config name="minimum_wp_version" value="6.4"/>
+       <!-- WordPress Coding Standards (Core, Docs, Extra). -->
+       <config name="minimum_wp_version" value="{{REQUIRES_WP}}"/>
        <rule ref="WordPress"/>
 
-       <!-- Exclude file naming rules for PSR-4 autoloaded classes in src directory -->
+       <!-- PSR-4 autoloaded classes use their own file naming, not WP's. -->
        <rule ref="WordPress.Files.FileName">
-           <exclude-pattern>/src/*</exclude-pattern>
+           <exclude-pattern>/{{AUTOLOAD_DIR}}/*</exclude-pattern>
        </rule>
 
+       <!-- Enforce the plugin text domain for all translation functions. -->
        <rule ref="WordPress.WP.I18n">
            <properties>
                <property name="text_domain" type="array">
@@ -687,6 +780,7 @@ After generating files:
            </properties>
        </rule>
 
+       <!-- Require the plugin prefix on all global functions, classes and constants. -->
        <rule ref="WordPress.NamingConventions.PrefixAllGlobals">
            <properties>
                <property name="prefixes" type="array">
@@ -699,11 +793,44 @@ After generating files:
    </ruleset>
    ```
 
+6.5 **Set up the coverage gate** (if PHPUnit selected):
+   ```bash
+   # Copy the gate script (no placeholders to substitute).
+   mkdir -p scripts
+   cp @everything-wp/skills/wp-plugin-dev-init/templates/coverage-gate.php.template scripts/coverage-gate.php
+
+   # Inject a <coverage> section into the scaffolded phpunit.xml.dist. Idempotent:
+   # it exits without changes when the config already has one.
+   php @everything-wp/skills/wp-plugin-dev-init/scripts/patch-phpunit-coverage.php phpunit.xml.dist "{{AUTOLOAD_DIR}}"
+   ```
+
+   `wp scaffold plugin-tests` produces no coverage configuration at all, so without this
+   step PHPUnit has no source set and refuses to build a report. The injected section sets
+   `processUncoveredFiles="true"` — without it, a class no test ever touches drops out of
+   the denominator and inflates the percentage.
+
+   ⚠️ That flag makes php-code-coverage `include_once` every uncovered file in the source
+   set, so only point it at the PSR-4 autoload directory (`src/`), where files just declare
+   classes. A procedural directory such as `includes/` can fatal at report time on a
+   top-level side effect or a redeclared function. To widen the scope later, add the
+   directory to `<include>` and put anything unsafe in an `<exclude>` — do not turn
+   `processUncoveredFiles` off, or untested files silently stop counting.
+
+   In Augment mode, ask before overwriting an existing `scripts/coverage-gate.php`; the
+   `<coverage>` patch is always safe to run (it backs the file up and no-ops when present).
+
 7. **Verify installation** (if PHPUnit selected):
    ```bash
    composer test:install
    composer test
+   composer test:coverage-gate   # needs PCOV or Xdebug; exits 2 when neither is present
    ```
+
+   > The first `test:coverage-gate` run records the current overall coverage in
+   > `.coverage-baseline` and passes. **Commit that file** — it is the shared floor that
+   > coverage may not fall more than 0.5 points below, for both CI and teammates. Never add
+   > it to `.gitignore`. Coverage reports themselves land in `build/coverage/`, which is
+   > already ignored via `/build/`.
 
    > **⚠️  Data loss warning**: `bin/install-wp-tests.sh` **drops and recreates the configured test database** (`wordpress_test` by default). If the user has real data in a database with that name, it will be lost. Before running `composer test:install`:
    > - Confirm the test DB name does not collide with any real DB (use a different name like `wordpress_test_<plugin-slug>` if in doubt)

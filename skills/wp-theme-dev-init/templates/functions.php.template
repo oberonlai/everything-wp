@@ -12,8 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 // Define the theme version constant, used to cache-bust enqueued assets.
 if ( ! defined( '{{CONST_PREFIX}}_VERSION' ) ) {
 	// Read the version from style.css so it stays the single source of truth.
-	$theme = wp_get_theme();
-	define( '{{CONST_PREFIX}}_VERSION', $theme->get( 'Version' ) );
+	// The variable needs the theme prefix: at file scope it is a global, and
+	// WordPress.NamingConventions.PrefixAllGlobals fails an unprefixed $theme.
+	${{FUNCTION_PREFIX}}_theme = wp_get_theme();
+	define( '{{CONST_PREFIX}}_VERSION', ${{FUNCTION_PREFIX}}_theme->get( 'Version' ) );
 }
 
 // Theme setup: supports, menus, text domain, widget areas.

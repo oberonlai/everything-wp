@@ -26,9 +26,15 @@ This skill automatically performs the following operations:
    - Formats version number (adds v prefix)
 
 2. **Configure Composer**
-   - Installs PHPUnit testing suite
+   - Installs the PHPUnit testing suite, PHP_CodeSniffer + WPCS and PHPStan +
+     `szepeviktor/phpstan-wordpress`
    - Sets up PSR-4 autoload
-   - Creates testing and build scripts
+   - Creates testing, quality (`phpcs`, `phpcbf`, `phpstan`) and build scripts
+
+2.5 **Configure Code Quality**
+   - Generates `.phpcs.xml.dist` (text domain + prefix enforcement, PHP/WP
+     minimum versions read from the plugin header)
+   - Generates `phpstan.neon` (level 5, scans the plugin root)
 
 3. **Create Testing Environment**
    - Uses WP-CLI scaffold to generate test files
@@ -88,11 +94,16 @@ bash .agent/skills/wp-plugin-dev-init/scripts/init.sh
 
 After completion, the following will be created:
 - `composer.json` - Contains autoload and scripts
+- `.phpcs.xml.dist` - Coding standards (WPCS + PHPCompatibilityWP)
+- `phpstan.neon` - Static analysis, level 5
 - `bin/install-wp-tests.sh` - Test environment installation script
 - `tests/` - Test files directory
 - `phpunit.xml.dist` - PHPUnit configuration
-- `.github/workflows/release.yml` - CI/CD workflow
+- `.github/workflows/release.yml` - CI/CD workflow (runs the coverage gate on PHP 8.2)
 - `scripts/build.php` - Build script
+- `scripts/coverage-gate.php` - Diff-coverage gate (`composer test:coverage-gate`).
+  Needs PCOV or Xdebug; init detects the driver and offers to install PCOV, never silently.
+- `.coverage-baseline` - Overall-coverage ratchet floor, created on the first gate run; commit it
 
 ## Configuration
 
@@ -117,11 +128,20 @@ Test database will be named: `wordpress_test`
 
 ```json
 "require-dev": {
+  "squizlabs/php_codesniffer": "^3.9",
+  "wp-coding-standards/wpcs": "^3.1",
+  "phpcompatibility/phpcompatibility-wp": "^2.1",
+  "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+  "phpstan/phpstan": "^2.0",
+  "szepeviktor/phpstan-wordpress": "^2.0",
   "phpunit/phpunit": "^9.6",
   "wp-phpunit/wp-phpunit": "^6.9",
   "yoast/phpunit-polyfills": "^2.0"
 }
 ```
+
+> PHPStan is pinned to `^2.0`: the generated `phpstan.neon` uses the `(?)`
+> optional-path syntax in `excludePaths`, which PHPStan 1.x rejects.
 
 ### To Support PHP 7.4
 

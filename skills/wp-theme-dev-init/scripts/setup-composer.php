@@ -71,7 +71,7 @@ foreach ( $desiredRequireDev as $package => $version ) {
 	if ( ! isset( $composer['require-dev'][ $package ] ) ) {
 		$composer['require-dev'][ $package ] = $version;
 	} elseif ( $composer['require-dev'][ $package ] !== $version ) {
-		fwrite( STDERR, "ℹ️  require-dev['$package'] 已存在 ({$composer['require-dev'][$package]}); 保留原值，未改為 $version。\n" );
+		fwrite( STDERR, "ℹ️  require-dev['$package'] 已存在 ({$composer['require-dev'][$package]}); 保留原值，未改為 {$version}。\n" );
 	}
 }
 
@@ -83,6 +83,9 @@ $desiredScripts = array(
 	'phpstan'      => 'phpstan analyse',
 	'test'         => 'phpunit',
 	'test:install' => $testInstallCmd,
+	// Coverage needs a driver (PCOV or Xdebug); the gate exits 2 when none is available.
+	'test:coverage' => 'XDEBUG_MODE=coverage phpunit --coverage-clover=build/coverage/clover.xml',
+	'test:coverage-gate' => array( '@test:coverage', 'php scripts/coverage-gate.php' ),
 	'build'        => 'php scripts/build.php',
 	'make-pot'     => "wp i18n make-pot . languages/{$themeSlug}.pot --domain={$themeSlug}",
 );
@@ -105,6 +108,8 @@ $desiredDescriptions = array(
 	'phpstan'      => 'Run static analysis with PHPStan',
 	'test'         => 'Run PHPUnit tests',
 	'test:install' => 'Install WordPress testing environment (drops & recreates test DB; run once)',
+	'test:coverage' => 'Run tests with code coverage (requires PCOV or Xdebug)',
+	'test:coverage-gate' => 'Run coverage and enforce the diff-coverage threshold',
 	'build'        => 'Build a distributable theme ZIP',
 	'make-pot'     => 'Generate the translation template (.pot) with WP-CLI',
 );

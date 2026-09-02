@@ -93,6 +93,7 @@ my-cool-theme/
 ├── phpstan.neon
 ├── phpunit.xml.dist
 ├── scripts/build.php
+├── scripts/coverage-gate.php
 └── .github/workflows/release.yml
 ```
 
@@ -127,6 +128,8 @@ my-cool-theme/
 | `composer phpstan` | Run static analysis |
 | `composer test:install` | Install the WordPress test suite (drops & recreates the test DB) |
 | `composer test` | Run PHPUnit tests |
+| `composer test:coverage` | Run tests with coverage → `build/coverage/clover.xml` (needs PCOV or Xdebug) |
+| `composer test:coverage-gate` | Run coverage, then enforce diff coverage ≥80% and the overall ratchet |
 | `composer build` | Build a distributable theme ZIP |
 | `composer make-pot` | Regenerate the translation template |
 
@@ -135,6 +138,9 @@ my-cool-theme/
 - Composer
 - WP-CLI (for i18n; optional)
 - MySQL/MariaDB + Subversion (svn) — for `composer test:install`
+- PCOV (`pecl install pcov`, recommended) or Xdebug — required by `composer test:coverage`.
+  `init.sh` detects it and offers to run `pecl install pcov` for you; declining is fine, it
+  only means coverage reports as `N/A` until you install one.
 - Git
 
 ## Release Flow

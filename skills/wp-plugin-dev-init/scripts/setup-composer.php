@@ -63,7 +63,17 @@ if ( isset( $composer['autoload']['psr-4'][ $psr4Key ] ) && $composer['autoload'
 
 // Add require-dev — only add if not already present. Existing user constraints win.
 // Versions kept in sync with init-plugin.md Step 5.2.
+// PHPUnit is pinned to ^9.6 because the WordPress test suite is not compatible
+// with PHPUnit 10/11. PHPStan is pinned to ^2.0 — phpstan.neon uses the "(?)"
+// optional-path syntax, which only exists from PHPStan 2.0 onwards.
 $desiredRequireDev = [
+    'squizlabs/php_codesniffer' => '^3.9',
+    'wp-coding-standards/wpcs' => '^3.1',
+    'phpcompatibility/phpcompatibility-wp' => '^2.1',
+    'dealerdirect/phpcodesniffer-composer-installer' => '^1.0',
+    'phpstan/phpstan' => '^2.0',
+    'szepeviktor/phpstan-wordpress' => '^2.0',
+    'phpunit/phpunit' => '^9.6',
     'wp-phpunit/wp-phpunit' => '^6.9',
     'yoast/phpunit-polyfills' => '^2.0',
 ];
@@ -72,7 +82,7 @@ foreach ( $desiredRequireDev as $package => $version ) {
     if ( ! isset( $composer['require-dev'][ $package ] ) ) {
         $composer['require-dev'][ $package ] = $version;
     } elseif ( $composer['require-dev'][ $package ] !== $version ) {
-        fwrite( STDERR, "ℹ️  composer.json require-dev['$package'] 已存在 ({$composer['require-dev'][$package]}); 保留原值，未改為 $version。\n" );
+        fwrite( STDERR, "ℹ️  composer.json require-dev['$package'] 已存在 ({$composer['require-dev'][$package]}); 保留原值，未改為 {$version}。\n" );
     }
 }
 
@@ -84,8 +94,17 @@ $testInstallCmd = "bash bin/install-wp-tests.sh $dbName $dbUser '$dbPass' $dbHos
 // 重要：build:clean 只刪 build/，**絕不刪 vendor/** — vendor 由 composer install --no-dev /
 // composer install 切換，外部腳本動 vendor 太危險（被中斷就壞）。
 $desiredScripts = [
+    'phpcs' => 'phpcs',
+    'phpcbf' => 'phpcbf',
+    'phpstan' => 'phpstan analyse',
     'test' => 'phpunit',
     'test:install' => $testInstallCmd,
+    // Coverage needs a driver (PCOV or Xdebug); the gate exits 2 when none is available.
+    'test:coverage' => 'XDEBUG_MODE=coverage phpunit --coverage-clover=build/coverage/clover.xml',
+    'test:coverage-gate' => [
+        '@test:coverage',
+        'php scripts/coverage-gate.php'
+    ],
     'build' => [
         '@build:clean',
         '@build:prod',
@@ -111,8 +130,13 @@ foreach ( $desiredScripts as $key => $value ) {
 
 // Same conflict-aware merge for scripts-descriptions.
 $desiredDescriptions = [
+    'phpcs' => 'Check coding standards with PHP_CodeSniffer',
+    'phpcbf' => 'Auto-fix coding standard violations',
+    'phpstan' => 'Run static analysis with PHPStan',
     'test' => 'Run PHPUnit tests',
     'test:install' => 'Install WordPress testing environment (drops & recreates test DB; run once)',
+    'test:coverage' => 'Run tests with code coverage (requires PCOV or Xdebug)',
+    'test:coverage-gate' => 'Run coverage and enforce the diff-coverage threshold',
     'build' => 'Build release version with production dependencies',
     'build:prod' => 'Install production dependencies only',
     'build:dev' => 'Install all dependencies including dev tools',
@@ -125,13 +149,18 @@ foreach ( $desiredDescriptions as $key => $value ) {
     }
 }
 
-// Add config
+// Add config. The dealerdirect installer must be allowed as a plugin, otherwise
+// Composer silently skips it and PHPCS cannot find the WPCS standards.
 $composer['config'] = array_merge(
     $composer['config'] ?? [],
     [
         'optimize-autoloader' => true,
         'sort-packages' => true
     ]
+);
+$composer['config']['allow-plugins'] = array_merge(
+    $composer['config']['allow-plugins'] ?? [],
+    ['dealerdirect/phpcodesniffer-composer-installer' => true]
 );
 
 // Write composer.json

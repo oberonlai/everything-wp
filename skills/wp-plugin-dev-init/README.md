@@ -89,11 +89,15 @@ The skill will prompt for:
 
 After running, you'll have:
 - `composer.json` - With autoload and scripts
+- `.phpcs.xml.dist` - Coding standards (WPCS + PHPCompatibilityWP), text domain and prefixes enforced
+- `phpstan.neon` - Static analysis at level 5, scanning the plugin root
 - `bin/install-wp-tests.sh` - Test environment installer
 - `tests/` - Test files directory
 - `phpunit.xml.dist` - PHPUnit configuration
-- `.github/workflows/release.yml` - CI/CD workflow
+- `.github/workflows/release.yml` - CI/CD workflow (runs the coverage gate on PHP 8.2)
 - `scripts/build.php` - Build script
+- `scripts/coverage-gate.php` - Diff-coverage gate used by `/verify` and `/review`
+- `.coverage-baseline` - Overall-coverage ratchet floor (created on the first gate run; **commit it**)
 
 ## File Structure
 
@@ -104,10 +108,14 @@ After running, you'll have:
 ├── scripts/
 │   ├── init.sh                 # Main initialization script
 │   ├── detect-plugin.php       # Plugin information detector
-│   └── setup-composer.php      # Composer configuration
+│   ├── setup-composer.php      # Composer configuration
+│   └── patch-phpunit-coverage.php  # Injects <coverage> into phpunit.xml.dist
 └── templates/
     ├── bootstrap-addon.php     # Bootstrap additions for PHPUnit
+    ├── phpcs.xml.dist.template # Coding standards config
+    ├── phpstan.neon.template   # Static analysis config
     ├── build.php.template      # Build script template
+    ├── coverage-gate.php.template     # Diff-coverage gate
     ├── release-workflow.yml.template  # GitHub Actions template
     ├── Bootstrap.php.template  # OOP Bootstrap class template
     ├── Activator.php.template  # Plugin activation class template

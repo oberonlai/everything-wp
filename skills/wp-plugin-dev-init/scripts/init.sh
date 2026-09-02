@@ -43,6 +43,115 @@ prompt_overwrite() {
     esac
 }
 
+# 跳脫 sed 替換字串中的特殊字元（PHP namespace 含反斜線、外掛名可能含 & 或 /）。
+sed_escape() {
+    printf '%s' "$1" | sed -e 's/[&/\\]/\\&/g'
+}
+
+# 跳脫要寫進 XML 的字元。外掛名含 & 很常見（"Contact Form & Multi Step Form"），
+# 直接寫進 .phpcs.xml.dist 會產生無法解析的 XML，PHPCS 一跑就炸。
+xml_escape() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+# 偵測 PHP 覆蓋率驅動（PCOV 優先，Xdebug 次之）。
+# 沒有驅動時 phpunit --coverage-* 會靜默產不出報告，coverage gate 會回 exit 2（量不到）。
+check_coverage_driver() {
+    if php -m 2>/dev/null | grep -qix 'pcov'; then
+        echo -e "${GREEN}    ✓ 偵測到 PCOV（line coverage，比 Xdebug 快 2-5 倍）${NC}"
+        return 0
+    fi
+    if php -m 2>/dev/null | grep -qix 'xdebug'; then
+        echo -e "${GREEN}    ✓ 偵測到 Xdebug（支援 branch coverage，但較慢）${NC}"
+        echo -e "${YELLOW}      需以 XDEBUG_MODE=coverage 執行；composer test:coverage 已內建此變數${NC}"
+        return 0
+    fi
+    echo -e "${YELLOW}    ⚠️  未偵測到覆蓋率驅動（PCOV / Xdebug）${NC}"
+    echo -e "${YELLOW}       composer test:coverage 將產不出報告，/verify 與 /review 只能顯示 N/A${NC}"
+    echo    "       安裝擇一："
+    echo    "         PCOV  （推薦，快、只有 line coverage）: pecl install pcov"
+    echo    "         Xdebug（較慢、支援 branch coverage）  : pecl install xdebug"
+    echo    "       容器環境：wp-env start --xdebug  /  ddev xdebug on"
+    return 1
+}
+
+# 詢問是否代為安裝 PCOV。只在 check_coverage_driver 失敗時呼叫。
+# 回傳 0 = 已啟用；1 = 未安裝/未啟用（呼叫端一律不中斷初始化）。
+offer_install_coverage_driver() {
+    local php_ver
+    php_ver=$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;' 2>/dev/null)
+
+    echo ""
+    echo -e "${YELLOW}❓ 要現在安裝 PCOV 嗎？${NC}"
+    echo "    將執行： pecl install pcov"
+    echo -e "${RED}    ⚠️  這會編譯 PHP 擴充並可能寫入 php.ini，${NC}"
+    echo -e "${RED}       影響這台機器上所有使用此 PHP ($php_ver) 的專案，不只本專案。${NC}"
+    read -p "    安裝？ [y/N] " -n 1 -r
+    echo
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}    跳過；日後可自行執行： pecl install pcov${NC}"
+        return 1
+    fi
+
+    if ! command -v pecl &> /dev/null; then
+        echo -e "${RED}    ❌ 找不到 pecl，無法自動安裝${NC}"
+        echo "       Homebrew 可改用： brew install shivammathur/extensions/pcov@$php_ver"
+        return 1
+    fi
+
+    if ! pecl install pcov; then
+        echo -e "${RED}    ❌ pecl install pcov 失敗${NC}"
+        echo "       常見原因：缺少 autoconf 或 php 開發標頭檔"
+        echo "       macOS: brew install autoconf    Debian/Ubuntu: apt install php-dev autoconf"
+        return 1
+    fi
+    echo -e "${GREEN}    ✓ pecl install pcov 完成${NC}"
+
+    # pecl 不一定會把 extension= 寫進 php.ini，裝完必須實際驗證。
+    if php -m 2>/dev/null | grep -qix 'pcov'; then
+        echo -e "${GREEN}    ✓ PCOV 已啟用${NC}"
+        return 0
+    fi
+
+    local ini_file
+    ini_file=$(php -r '$f = php_ini_loaded_file(); echo ( false === $f ) ? "" : $f;' 2>/dev/null)
+    echo -e "${YELLOW}    ⚠️  PCOV 已安裝但尚未啟用（php.ini 缺少 extension=pcov.so）${NC}"
+
+    if [ -z "$ini_file" ] || [ ! -w "$ini_file" ]; then
+        echo "       請手動加入一行： extension=pcov.so"
+        if [ -n "$ini_file" ]; then
+            echo "       php.ini 位置: $ini_file（目前無寫入權限）"
+        else
+            echo "       找不到已載入的 php.ini，請執行 php --ini 查看"
+        fi
+        return 1
+    fi
+
+    read -p "    要我把 extension=pcov.so 寫入 $ini_file 嗎？（會先備份） [y/N] " -n 1 -r
+    echo
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}    跳過；請自行加入 extension=pcov.so 到 $ini_file${NC}"
+        return 1
+    fi
+
+    if ! cp "$ini_file" "${ini_file}.bak.$(date +%s)"; then
+        echo -e "${RED}    ❌ 備份 php.ini 失敗，未做任何修改${NC}"
+        return 1
+    fi
+    echo 'extension=pcov.so' >> "$ini_file" || {
+        echo -e "${RED}    ❌ 寫入 php.ini 失敗${NC}"
+        return 1
+    }
+
+    if php -m 2>/dev/null | grep -qix 'pcov'; then
+        echo -e "${GREEN}    ✓ PCOV 已啟用（php.ini 已備份為 ${ini_file}.bak.<timestamp>）${NC}"
+        return 0
+    fi
+
+    echo -e "${RED}    ❌ 寫入後 PCOV 仍未載入，請檢查 $ini_file${NC}"
+    return 1
+}
+
 # 取得腳本所在目錄
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILL_DIR="$(dirname "$SCRIPT_DIR")"
@@ -171,6 +280,13 @@ if ! command -v composer &> /dev/null; then
     exit 1
 fi
 
+# 檢查覆蓋率驅動（非致命：沒有驅動仍可完成初始化，只是量不到覆蓋率）
+echo -e "${BLUE}📊 檢查覆蓋率驅動...${NC}"
+if ! check_coverage_driver; then
+    # 找不到驅動：問過才裝，拒絕也不影響初始化其餘步驟。
+    offer_install_coverage_driver || true
+fi
+
 # 6. 執行 WP-CLI scaffold
 # init.sh 只在 Augment mode 跑（前段已 enforce），故 scaffold 一律先告知並詢問。
 # wp scaffold plugin-tests 會新增：tests/、bin/install-wp-tests.sh、phpunit.xml.dist、
@@ -225,6 +341,44 @@ if [ -f "composer.lock" ]; then
 fi
 composer install
 
+# 8.5 建立 PHPCS / PHPStan 設定（既有則詢問）
+echo -e "${BLUE}🔧 建立程式碼品質設定...${NC}"
+
+# Text Domain 即 detect-plugin.php 取得的 slug；前綴由 slug 推導。
+TEXT_DOMAIN="$PLUGIN_SLUG"
+FUNCTION_PREFIX=$(echo "$PLUGIN_SLUG" | tr '-' '_')
+CONST_PREFIX=$(echo "$FUNCTION_PREFIX" | tr '[:lower:]' '[:upper:]')
+
+# 從外掛主檔讀相容性欄位（讀不到就用預設）。
+REQUIRES_PHP=$(grep -i "Requires PHP:" "$PLUGIN_FILE" 2>/dev/null | head -1 | awk -F: '{print $2}' | tr -d ' \r')
+REQUIRES_PHP=${REQUIRES_PHP:-8.0}
+REQUIRES_WP=$(grep -i "Requires at least:" "$PLUGIN_FILE" 2>/dev/null | head -1 | awk -F: '{print $2}' | tr -d ' \r')
+REQUIRES_WP=${REQUIRES_WP:-6.4}
+
+if prompt_overwrite ".phpcs.xml.dist" "PHPCS 設定"; then
+    sed -e "s/{{PLUGIN_NAME}}/$(sed_escape "$(xml_escape "$PLUGIN_NAME")")/g" \
+        -e "s/{{TEXT_DOMAIN}}/$(sed_escape "$TEXT_DOMAIN")/g" \
+        -e "s/{{NAMESPACE}}/$(sed_escape "$(xml_escape "$NAMESPACE")")/g" \
+        -e "s/{{AUTOLOAD_DIR}}/$(sed_escape "$AUTOLOAD_DIR")/g" \
+        -e "s/{{PLUGIN_FUNCTION_PREFIX}}/$FUNCTION_PREFIX/g" \
+        -e "s/{{PLUGIN_PREFIX}}/$CONST_PREFIX/g" \
+        -e "s/{{REQUIRES_PHP}}/$REQUIRES_PHP/g" \
+        -e "s/{{REQUIRES_WP}}/$REQUIRES_WP/g" \
+        "$TEMPLATES_DIR/phpcs.xml.dist.template" > .phpcs.xml.dist
+    echo -e "${GREEN}    ✓ .phpcs.xml.dist 已建立${NC}"
+else
+    echo -e "${YELLOW}    跳過 .phpcs.xml.dist${NC}"
+fi
+
+# phpstan.neon 無佔位符，直接複製。掃描範圍是外掛根目錄，故 src/、includes/、
+# admin/ 等任何佈局都涵蓋，也不會因為缺目錄讓 PHPStan 中止。
+if prompt_overwrite "phpstan.neon" "PHPStan 設定"; then
+    cp "$TEMPLATES_DIR/phpstan.neon.template" phpstan.neon
+    echo -e "${GREEN}    ✓ phpstan.neon 已建立${NC}"
+else
+    echo -e "${YELLOW}    跳過 phpstan.neon${NC}"
+fi
+
 # 9. 調整 bootstrap.php（冪等：已含 polyfills 載入就跳過；插入時不重複 <?php 標籤）
 echo -e "${BLUE}🔧 調整測試啟動檔案...${NC}"
 if [ -f "tests/bootstrap.php" ]; then
@@ -242,6 +396,23 @@ if [ -f "tests/bootstrap.php" ]; then
     fi
 fi
 
+# 9.5 注入 PHPUnit coverage 設定（冪等；已有 <coverage> 就不動）
+echo -e "${BLUE}📊 設定 PHPUnit 覆蓋率範圍...${NC}"
+PHPUNIT_CONFIG=""
+if [ -f "phpunit.xml.dist" ]; then
+    PHPUNIT_CONFIG="phpunit.xml.dist"
+elif [ -f "phpunit.xml" ]; then
+    PHPUNIT_CONFIG="phpunit.xml"
+fi
+if [ -n "$PHPUNIT_CONFIG" ]; then
+    # 只掃 PSR-4 autoload 目錄：processUncoveredFiles 會 include 未覆蓋的檔案，
+    # includes/ 這類 procedural 目錄可能因頂層副作用或重複宣告而 fatal。
+    php "$SCRIPT_DIR/patch-phpunit-coverage.php" "$PHPUNIT_CONFIG" "$AUTOLOAD_DIR" || \
+        echo -e "${YELLOW}    ⚠️  自動注入失敗，請手動於 $PHPUNIT_CONFIG 加入 <coverage> 區段${NC}"
+else
+    echo -e "${YELLOW}    跳過（找不到 phpunit.xml.dist / phpunit.xml）${NC}"
+fi
+
 # 10. 建立打包腳本（既有則詢問）
 echo -e "${BLUE}📦 建立打包腳本...${NC}"
 mkdir -p scripts
@@ -252,6 +423,15 @@ if prompt_overwrite "scripts/build.php" "打包腳本"; then
     echo -e "${GREEN}    ✓ scripts/build.php 已建立${NC}"
 else
     echo -e "${YELLOW}    跳過 scripts/build.php${NC}"
+fi
+
+# 10.5 建立覆蓋率閘門腳本（既有則詢問）
+echo -e "${BLUE}🚦 建立覆蓋率閘門腳本...${NC}"
+if prompt_overwrite "scripts/coverage-gate.php" "覆蓋率閘門腳本"; then
+    cp "$TEMPLATES_DIR/coverage-gate.php.template" scripts/coverage-gate.php
+    echo -e "${GREEN}    ✓ scripts/coverage-gate.php 已建立${NC}"
+else
+    echo -e "${YELLOW}    跳過 scripts/coverage-gate.php${NC}"
 fi
 
 # 11. 建立 GitHub Actions workflow（既有則詢問）
@@ -275,6 +455,8 @@ fi
 # 追加內容(如果不存在)
 grep -qxF '/vendor/' .gitignore || echo '/vendor/' >> .gitignore
 grep -qxF '/build/' .gitignore || echo '/build/' >> .gitignore
+# 覆蓋率報告輸出在 build/ 內（已被 /build/ 涵蓋）；
+# .coverage-baseline 是棘輪基準線，**必須入版控**讓 CI 與同事共用同一條底線，故不加入忽略。
 grep -qxF 'phpunit.xml' .gitignore || echo 'phpunit.xml' >> .gitignore
 # 本機環境的個人覆寫檔 / 暫存設定 — 不入版控
 grep -qxF '.wp-env.override.json' .gitignore || echo '.wp-env.override.json' >> .gitignore
@@ -340,6 +522,9 @@ echo -e "${GREEN}========================================${NC}"
 echo ""
 echo -e "${GREEN}📦 已安裝:${NC}"
 echo "   - PHPUnit 測試套件"
+echo "   - PHPCS + WPCS 程式碼規範 (.phpcs.xml.dist + composer phpcs / phpcbf)"
+echo "   - PHPStan 靜態分析 level 5 (phpstan.neon + composer phpstan)"
+echo "   - 覆蓋率閘門 (scripts/coverage-gate.php + composer test:coverage-gate)"
 echo "   - WP-CLI 測試環境檔案"
 echo "   - GitHub Actions workflow (測試 + 發布整合)"
 echo "   - 打包腳本"
@@ -350,7 +535,10 @@ echo "   - 測試已執行"
 echo "   - 建置已完成"
 echo ""
 echo -e "${YELLOW}🎯 下一步:${NC}"
-echo "   開始開發您的外掛功能"
+echo "   1. composer phpcs   # 檢查程式碼規範（composer phpcbf 可自動修）"
+echo "   2. composer phpstan # 靜態分析；既有外掛若錯誤過多，改用"
+echo "      vendor/bin/phpstan analyse --generate-baseline 產生基準線後逐步收斂"
+echo "   3. 開始開發您的外掛功能"
 echo ""
 echo -e "${BLUE}💡 發布流程:${NC}"
 echo "   1. 更新版本號"

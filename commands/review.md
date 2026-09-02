@@ -21,7 +21,9 @@ then reports findings in six areas:
 2. **Security** — nonce, sanitization, capability, SQL prepare, output escaping, file ops
 3. **Performance** — N+1 queries, missing cache, hook overload, autoload bombing
 4. **Simplification** — duplication, dead code, debug residue, reinventing WP core
-5. **Test Coverage Gap** — new behavior without a corresponding test
+5. **Test Coverage Gap** — new behavior without a corresponding test, measured with the
+   diff-coverage gate (`scripts/coverage-gate.php`) when a coverage driver is available,
+   and falling back to a symbol-grep heuristic (clearly labelled as such) when it is not
 6. **i18n** — hardcoded strings, missing text domain, dynamic `__($var)`, escape + i18n combos
 
 ## When to Use

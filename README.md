@@ -66,7 +66,7 @@ Add the skills path to your configuration.
 
 | Command | Description |
 |---------|-------------|
-| `/verify` | Run all code quality checks (PHPStan + PHPUnit + PHPCS). Recurring error patterns become rule proposals for `rules/wp-essentials.md` |
+| `/verify` | Run all code quality checks (PHPStan + PHPUnit + coverage gate + PHPCS). Recurring error patterns become rule proposals for `rules/wp-essentials.md` |
 | `/test` | Execute PHPUnit tests and analyze failures (fast iteration during dev) |
 | `/test-generate` | Generate PHPUnit tests for existing code (legacy retrofit only — not needed in TDD flow) |
 
@@ -119,7 +119,7 @@ Implements tasks from a spec file. Updates checkboxes per task as they complete.
 - **Scoped quality check**: PHPCS / PHPStan on changed files + full PHPUnit, with pre-existing failure detection
 
 ### code-reviewer
-Diff-scoped, read-only senior code review. First classifies the change's **risk tier** (🟢 / 🟡 / 🔴) to set review depth, then reports findings in six areas — Acceptance criteria, Security, Performance, Simplification, Test coverage gap, and i18n — with severity (🔴 Must / 🟡 Should / 🔵 Nice) and concrete fix suggestions. Does not modify code. See `rules/acceptance-criteria.md`.
+Diff-scoped, read-only senior code review. First classifies the change's **risk tier** (🟢 / 🟡 / 🔴) to set review depth, then reports findings in six areas — Acceptance criteria, Security, Performance, Simplification, Test coverage gap, and i18n — with severity (🔴 Must / 🟡 Should / 🔵 Nice) and concrete fix suggestions. The coverage gap is **measured** from the Clover report `/verify` produced (diff coverage, threshold 80%), falling back to a clearly-labelled symbol-grep heuristic when no coverage driver is installed. Does not modify code. See `rules/acceptance-criteria.md`.
 
 ### code-quality
 Unified agent invoked by quality commands:
@@ -152,7 +152,7 @@ Each command has a distinct scope:
 |---------|-------|---------|
 | `/todo` Step 5 | Changed files (PHPCS/PHPStan) + full suite (PHPUnit) | Confirm new code is clean and didn't break anything |
 | `/review` | Changed files (diff) | Catch issues automated tools miss (security, perf, i18n, etc.) |
-| `/verify` | Whole project | Release gate — full PHPStan / PHPUnit / PHPCS |
+| `/verify` | Whole project | Release gate — full PHPStan / PHPUnit / coverage gate / PHPCS |
 | `/submit-review` | Whole plugin | wp.org submission compliance |
 
 ## 📋 Example Usage
@@ -184,13 +184,16 @@ User: /verify
 
 AI: Starting full quality check...
     
-    Step 1/3: PHPStan Static Analysis
+    Step 1/4: PHPStan Static Analysis
     ✅ PHPStan Level 6: 0 errors
     
-    Step 2/3: PHPUnit Unit Tests
-    ✅ 23 tests passed, 92% coverage
+    Step 2/4: PHPUnit Unit Tests
+    ✅ 23 tests passed
     
-    Step 3/3: PHPCS Code Style
+    Step 3/4: Coverage Gate
+    ✅ Diff coverage 91% (threshold 80%) · overall 78% (+0.4)
+    
+    Step 4/4: PHPCS Code Style
     ✅ 0 errors, 0 warnings
     
     ╔═══════════════════════════════════════╗
@@ -348,7 +351,9 @@ everything-wp/
 │
 └── rules/              # Global rules
     ├── wp-essentials.md
-    └── acceptance-criteria.md   # BDD acceptance criteria + risk-tiered review
+    ├── acceptance-criteria.md   # BDD acceptance criteria + risk-tiered review
+    ├── performance-lighthouse.md # Front-end performance (FCP / LCP) principles
+    └── test-assertions.md       # Assertions come from observed output + failure attribution
 ```
 
 ## 🔧 Requirements

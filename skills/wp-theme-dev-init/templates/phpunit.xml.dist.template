@@ -7,6 +7,26 @@
 	convertNoticesToExceptions="true"
 	convertWarningsToExceptions="true"
 	>
+	<!--
+		Coverage source set. Only inc/ is measured: template files (index.php,
+		single.php, template-parts/) are presentation glue where unit tests have
+		little value, and including them would drown real logic in noise.
+		processUncoveredFiles="true" is required — without it a class no test ever
+		touches drops out of the denominator and inflates the percentage. Note that
+		it makes php-code-coverage include_once every uncovered file in the set:
+		files the bootstrap already loaded are fine, but if a file here fatals on a
+		top-level side effect, add an <exclude> for it rather than dropping the flag.
+	-->
+	<coverage processUncoveredFiles="true">
+		<include>
+			<directory suffix=".php">inc</directory>
+		</include>
+		<report>
+			<clover outputFile="build/coverage/clover.xml"/>
+			<html outputDirectory="build/coverage/html"/>
+			<text outputFile="php://stdout" showOnlySummary="true"/>
+		</report>
+	</coverage>
 	<testsuites>
 		<testsuite name="{{THEME_NAME}}">
 			<directory suffix=".php">./tests/</directory>

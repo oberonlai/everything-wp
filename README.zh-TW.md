@@ -66,7 +66,7 @@ cp -r everything-wp/* ~/.claude/
 
 | 指令 | 說明 |
 |------|------|
-| `/verify` | 執行全部程式碼品質檢查（PHPStan + PHPUnit + PHPCS），重複出現的錯誤模式可提案為 `rules/wp-essentials.md` 規則 |
+| `/verify` | 執行全部程式碼品質檢查（PHPStan + PHPUnit + 覆蓋率閘門 + PHPCS），重複出現的錯誤模式可提案為 `rules/wp-essentials.md` 規則 |
 | `/test` | 執行 PHPUnit 測試並分析失敗原因（開發期快速迭代用） |
 | `/test-generate` | 為既有程式碼產生 PHPUnit 測試（補測舊程式碼用，TDD 流程下不需要） |
 
@@ -119,7 +119,7 @@ WordPress 後端開發核心知識：
 - **Scoped 品質檢查**：對變更檔案跑 PHPCS / PHPStan，加上完整 PHPUnit，並偵測既有失敗
 
 ### code-reviewer
-針對 diff、唯讀的資深程式碼審查。會先判定變更的**風險分級**（🟢 / 🟡 / 🔴）以決定審查深度，再報告六大面向 — 驗收條件（Acceptance）、Security、Performance、Simplification、Test coverage gap、i18n — 並附上嚴重度（🔴 Must / 🟡 Should / 🔵 Nice）與具體修正建議。不會直接改動程式碼。詳見 `rules/acceptance-criteria.md`。
+針對 diff、唯讀的資深程式碼審查。會先判定變更的**風險分級**（🟢 / 🟡 / 🔴）以決定審查深度，再報告六大面向 — 驗收條件（Acceptance）、Security、Performance、Simplification、Test coverage gap、i18n — 並附上嚴重度（🔴 Must / 🟡 Should / 🔵 Nice）與具體修正建議。其中 test coverage 是**實測**的：讀取 `/verify` 產出的 Clover 報告計算 diff coverage（門檻 80%），沒有覆蓋率驅動時才退回符號 grep 啟發式並明確標註。不會直接改動程式碼。詳見 `rules/acceptance-criteria.md`。
 
 ### code-quality
 由品質指令呼叫的整合型 agent：
@@ -152,7 +152,7 @@ WordPress 後端開發核心知識：
 |------|------|------|
 | `/todo` Step 5 | 變更檔案（PHPCS/PHPStan）+ 完整測試（PHPUnit） | 確認新程式碼乾淨且沒打壞既有功能 |
 | `/review` | 變更檔案（diff） | 抓自動化工具抓不到的問題（安全、效能、i18n 等） |
-| `/verify` | 全專案 | 發佈前關卡 — 全量 PHPStan / PHPUnit / PHPCS |
+| `/verify` | 全專案 | 發佈前關卡 — 全量 PHPStan / PHPUnit / 覆蓋率閘門 / PHPCS |
 | `/submit-review` | 整個外掛 | wp.org 提交合規性 |
 
 ## 📋 使用範例
@@ -184,13 +184,16 @@ AI：我會建立一個 orders 自訂資料表。
 
 AI：開始完整品質檢查...
 
-    Step 1/3: PHPStan 靜態分析
+    Step 1/4: PHPStan 靜態分析
     ✅ PHPStan Level 6: 0 errors
 
-    Step 2/3: PHPUnit 單元測試
-    ✅ 23 tests passed, 92% coverage
+    Step 2/4: PHPUnit 單元測試
+    ✅ 23 tests passed
 
-    Step 3/3: PHPCS 程式碼風格
+    Step 3/4: 覆蓋率閘門
+    ✅ Diff coverage 91%（門檻 80%）· 總體 78%（+0.4）
+
+    Step 4/4: PHPCS 程式碼風格
     ✅ 0 errors, 0 warnings
 
     ╔═══════════════════════════════════════╗
@@ -348,7 +351,9 @@ everything-wp/
 │
 └── rules/              # 全域規則
     ├── wp-essentials.md
-    └── acceptance-criteria.md   # BDD 驗收條件 + 風險分級審查
+    ├── acceptance-criteria.md   # BDD 驗收條件 + 風險分級審查
+    ├── performance-lighthouse.md # 前端效能（FCP / LCP）原則
+    └── test-assertions.md       # 斷言只能來自實際輸出 + 失敗歸因順序
 ```
 
 ## 🔧 環境需求
