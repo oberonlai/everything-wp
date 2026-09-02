@@ -5,22 +5,37 @@
 **Rule**: New projects must achieve PHPStan Level 5 or higher
 
 ```bash
-composer require --dev phpstan/phpstan
-composer require --dev szepeviktor/phpstan-wordpress
+composer require --dev "phpstan/phpstan:^2.0" "szepeviktor/phpstan-wordpress:^2.0"
 ```
 
 ### phpstan.neon
 
+This is what `/init-plugin` and `/init-theme` generate — keep project configs in
+the same shape.
+
 ```neon
+includes:
+    # Teaches PHPStan the WordPress function/class signatures. Without this
+    # include the szepeviktor package is installed but has no effect.
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
 parameters:
     level: 5
+    # Scan the project root, not a hard-coded directory list: PHPStan aborts
+    # with "Path ... does not exist" when a listed path is missing, and layouts
+    # differ (src/, includes/, blocks/, ...). Scanning "." also picks up files
+    # added later — e.g. blocks/*/render.php from /make-block — for free.
     paths:
-        - src
+        - .
     excludePaths:
+        # "(?)" marks the path as optional (PHPStan >= 2.0). Without it PHPStan
+        # aborts when an excluded directory does not exist yet — build/ only
+        # appears after `composer build`, node_modules/ only with an npm setup.
         - vendor
-        - node_modules
-    bootstrapFiles:
-        - vendor/php-stubs/wordpress-stubs/wordpress-stubs.php
+        - node_modules (?)
+        - build (?)
+        # tests/ needs the WP test framework from /tmp/wordpress-tests-lib,
+        # whose path differs between CI and local machines.
+        - tests (?)
 ```
 
 ## 2. WordPress Type Annotations

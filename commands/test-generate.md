@@ -46,6 +46,15 @@ The agent will analyze:
 - Return types
 - Dependencies (for mocking)
 
+### Step 2b: Observe Real Output
+
+Before any assertion is written, the agent prints the actual value once and reads it —
+rendered HTML, serialized strings, and nested arrays are never asserted from memory
+(`@everything-wp/rules/test-assertions.md` §1). Class names, attribute order, whitespace,
+escaping results, and WP core wrapper markup are all observed, not guessed. Assertions then
+lock onto the smallest stable fragment (§2) — a class prefix or a DOM query, never a full
+attribute including its closing quote.
+
 ### Step 3: Generation
 
 Creates test file at:
@@ -59,6 +68,10 @@ Runs the generated tests to ensure:
 - No syntax errors
 - Tests are executable
 - Basic assertions work
+
+**A generated test that fails on its first run is treated as an assertion bug until proven
+otherwise** (§3) — the agent re-reads the actual output and fixes the test; it does not edit
+`src/` to make freshly generated tests pass.
 
 ## Example Interaction
 

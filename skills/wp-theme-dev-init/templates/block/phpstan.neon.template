@@ -2,10 +2,22 @@ includes:
     - vendor/szepeviktor/phpstan-wordpress/extension.neon
 parameters:
     level: 5
+    # Scan the whole theme root instead of a hard-coded directory list.
+    # A block theme starts with functions.php only, but blocks/*/render.php,
+    # patterns/*.php and inc/ appear later (e.g. via /make-block) and hold the
+    # real logic. Listing them up front would abort PHPStan with
+    # "Path ... does not exist"; scanning "." picks them up automatically.
     paths:
-        - functions.php
+        - .
     excludePaths:
+        # "(?)" marks the path as optional (PHPStan >= 2.0). Without it PHPStan
+        # aborts when an excluded directory does not exist yet — build/ only
+        # appears after `composer build`, node_modules/ only with an npm setup.
         - vendor
-        - tests
-        - build
-        - node_modules
+        - node_modules (?)
+        - build (?)
+        # tests/ depends on the WP test framework (WP_UnitTestCase), which only
+        # exists after `composer test:install` puts it in /tmp/wordpress-tests-lib.
+        # That path differs between CI and local machines — same reasoning as the
+        # /tests/* exclude in .phpcs.xml.dist.
+        - tests (?)
